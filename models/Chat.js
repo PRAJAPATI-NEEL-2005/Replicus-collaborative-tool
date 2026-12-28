@@ -1,6 +1,5 @@
 const mongoose = require("mongoose");
 
-
 const ChatSchema = new mongoose.Schema({
   roomId: String,
   userId: {
@@ -14,5 +13,7 @@ const ChatSchema = new mongoose.Schema({
     default: Date.now
   }
 });
+
+ChatSchema.index({ roomId: 1, _id: -1 });
 
 module.exports = mongoose.model("Chat", ChatSchema);

@@ -1,137 +1,82 @@
-# 🚀 Replicus - Real-Time Collaborative Coding Platform
+# Replicus
 
-Replicus is a real-time collaborative coding platform that allows multiple users to join a shared room, write code together, communicate via chat, and execute code instantly.
+Write, run and review code together in real time. For pair programming, technical interviews and teaching.
 
-It is designed to simulate a live coding interview / pair programming environment with seamless synchronization.
+[Live site](https://replicus-collaborative-tool.vercel.app)
 
----
+## Features
 
-## 🌐 Live Demo
+**Rooms**
+- Saved rooms with private links, listed in My rooms. Code, chat and history are kept.
+- Host controls: who can edit or only view, lock the room, remove people.
 
-- 🔗 REPLICUS: https://replicus-collaborative-tool.vercel.app  
+**Editor**
+- Several people can type at once without losing anything, also after a dropped connection.
+- Files and folders, comments on lines, named cursors, following someone's cursor.
+- Runs JavaScript, TypeScript, Python, Java, C, C++ and PHP, with shared input.
+- Test cases with expected output, including hidden ones.
+- Version history with comparison and restore, and a replay of how the code was written.
+- Live preview for web pages, formatting, starter code, dark theme, font size.
+- Import from GitHub, export to a commit or gist, download as a zip.
 
----
+**Interviews**: a question that appears at the start, a timer, private notes with a rating, and a report to print or download.
 
-## ✨ Features
+**Classrooms**: a task, starting files, a separate editor for each student that the teacher can open, "I need help", and test results per student.
 
-### 👨‍💻 Real-Time Code Collaboration
-- Multiple users can join a room using a Room ID
-- Live code synchronization using Socket.IO
-- Displays username of the user making changes
+**AI helper** (optional): explains errors, gives hints and reviews code. Students get hints rather than solutions, and interview candidates can't use it.
 
-### 💬 Real-Time Chat
-- Built-in chat system for communication
-- Timestamped messages
-- Username-based messaging
+**Admin**: usage analytics.
 
-### ⚡ Code Execution (JDoodle Integration)
-- Supports multiple languages:
-  - JavaScript, Python, Java, C++, C, PHP
-- Input & Output synchronization across users
-- Real-time execution results
+## Run it locally
 
-### 🔄 Live Synchronization
-- Code sync for new users joining
-- Language sync across all users
-- Input/output sync
-- Run state sync
+You need Node.js 22 and MongoDB.
 
-### 🎯 Cursor Tracking
-- Shows cursor position of other users
-- Improves collaboration experience
+```bash
+npm install
+cp .env.example .env   # then fill it in
+npm run server:dev     # the server, on port 5000
+npm start              # the website, on port 3000
+```
 
-### 🔐 Username Validation
-- Prevents duplicate usernames in the same room
+To make an admin account, put your email in `seedAdmin.js`, set `ADMIN_PASSWORD` (at least 12 characters) and run `node seedAdmin.js`.
 
----
+## Tests
 
-## 🛠️ Tech Stack
+```bash
+npm run test:server    # needs MongoDB on port 27017, or set TEST_MONGO_URI
+npm test
+```
 
-### Frontend
-- React.js
-- Tailwind CSS
-- Socket.IO Client
+The server tests start the real server with a new database, which they delete afterwards. Email, code running and the AI are faked.
 
-### Backend
-- Node.js
-- Express.js
-- Socket.IO
+## How it works
 
-### APIs & Services
-- JDoodle API (Code Execution)
-- Render (Backend Deployment)
-- Vercel (Frontend Deployment)
+| Folder | What it has |
+| --- | --- |
+| `app.js`, `server.js` | HTTP app and startup |
+| `routes/` | HTTP API: accounts, rooms, AI helper, analytics |
+| `sockets/` | Socket.IO: joining, live edits, cursors, chat |
+| `services/access.js` | Every rule about who may do what |
+| `services/liveDocs.js` | Open documents: loading, saving, versions, recording |
+| `services/realtime.js` | What each person is told about a room |
+| `src/shared/` | Languages and starter code, used by both sides |
+| `src/lib/roomClient.js` | The browser's connection to a room |
+| `src/Components/workspace/` | The editor page and its panels |
 
----
+- **Editing** uses [Yjs](https://yjs.dev), which merges edits made at the same time. The server keeps open documents in memory and saves them to MongoDB two seconds after the last edit, at least every ten seconds while people type, and when it shuts down.
+- **Identity** comes from the login token, for both HTTP and sockets. The server decides every permission; the website only hides what you can't use.
+- **One server.** Documents live in one process. To run several, you'd need to send everyone in a room to the same one, or share edits between them (for example with Redis).
 
-## 📁 Project Structure
-Replicus/
-│
-├── frontend/
-│ ├── src/
-│ │ ├── components/
-│ │ ├── pages/
-│ │ └── socket.js
-│
-├── backend/
-│ ├── server.js
-│ ├── Actions.js
-│ └── .env
+## Limits
 
+| What | Limit |
+| --- | --- |
+| Running code | 50 per user per day (`RUNS_PER_DAY`), 10 per minute. A program that reads input needs some, as JDoodle never ends an empty input. |
+| AI helper | 20 per user and 200 in total per day |
+| Room | 200 members, 30 files, 10 tests, about 1 MB of code |
+| Login and codes | 30 attempts per account in 15 minutes |
 
----
+## Deployment
 
-## 🌍 Deployment
-
-- Frontend deployed on **Vercel**
-- Backend deployed on **Render**
-
----
-
-## ⚠️ Challenges Faced
-
-- CORS issues during deployment
-- Real-time synchronization handling
-- Socket connection issues in production
-- Environment variable configuration
-- Handling multiple users in same room
-
----
-
-## 🧠 Learnings
-
-- Deep understanding of WebSockets & Socket.IO
-- Handling real-time data synchronization
-- Backend deployment and CORS configuration
-- API integration (JDoodle)
-- Scalable room-based architecture
-
----
-
-## 🚀 Future Enhancements
-
-- 🧑‍🎨 Collaborative Whiteboard (planned)
-- 🎥 Video/Audio Calling
-- 📁 File Sharing
-- 🧠 AI Code Suggestions
-- 🏆 Code Interview Mode
-- 💾 Code Saving & History
-
----
-
-## 👨‍💻 Author
-
-**Neel H. Prajapati**
-
-- GitHub: https://github.com/PRAJAPATI-NEEL-2005  
-- Email: workspace10072005@gmail.com  
-
----
-
-## ⭐ Support
-
-If you like this project, give it a ⭐ on GitHub!
-
----
-
-
+- **Server** (Render): build with `npm install`, start with `node server.js`, and set the variables from `.env.example`. `GET /health` can be used as the health check.
+- **Website** (Vercel): set `REACT_APP_BACKEND_URL`. On another host, make every path serve `index.html`, so that room links open directly.

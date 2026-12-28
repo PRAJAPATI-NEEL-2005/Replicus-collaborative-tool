@@ -5,6 +5,7 @@ import {
 import toast from "react-hot-toast";
 import { LayoutDashboard, FolderKanban, Users, X, MessageSquare, Terminal, Activity,Search, Inbox,Home } from "lucide-react";
 import { useNavigate } from "react-router-dom";
+import { api } from "../api";
 const AnalyticsDashboard = () => {
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState("overview"); // 🔥 NEW: Navigation state
@@ -28,15 +29,7 @@ const AnalyticsDashboard = () => {
   // State for the search filter
   const [searchTerm, setSearchTerm] = useState("");
 
-  const base = process.env.REACT_APP_BACKEND_URL || "http://localhost:5000";
-  const token = localStorage.getItem("token");
-  const headers = { "Content-Type": "application/json", "auth-token": token };
-
-  const getJson = async (path) => {
-    const res = await fetch(`${base}/api/analytics${path}`, { headers });
-    if (!res.ok) throw new Error(`${path} failed with status ${res.status}`);
-    return res.json();
-  };
+  const getJson = (path) => api.get(`/api/analytics${path}`);
 
   const fetchDashboardData = async () => {
     try {
@@ -78,7 +71,7 @@ const AnalyticsDashboard = () => {
 
   useEffect(() => {
     fetchDashboardData();
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const handleClickOutside = () => setActiveInfo(null);
@@ -378,7 +371,7 @@ const formatShortId = (id) => {
   };
 
   return (
-    <div className="admin-dashboard">
+    <div className="admin-dashboard" data-bs-theme="light">
       <div className="dashboard-container">
         
         {/* HEADER & NAVBAR */}

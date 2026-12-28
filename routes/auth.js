@@ -218,7 +218,7 @@ router.post('/login', async (req, res) => {
       user: { id: user.id,role: user.role }
     };
 
-    const token = jwt.sign(data, JWT_SECRET);
+    const token = jwt.sign(data, JWT_SECRET, { expiresIn: "7d" });
 
     res.json({ token ,user: {
         id: user.id,
