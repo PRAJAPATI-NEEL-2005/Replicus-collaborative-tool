@@ -1,7 +1,6 @@
 import React, { useState, useContext } from "react";
-import { useNavigate } from "react-router-dom";
 import { AuthContext } from "../context/AuthContext";
-import { Container, Row, Col, Card, Form, Button, Spinner, InputGroup } from "react-bootstrap";
+import { Row, Col, Card, Form, Button, Spinner, InputGroup } from "react-bootstrap";
 import { motion, AnimatePresence } from "framer-motion";
 import { Eye, EyeOff, User, Mail, Lock, ShieldCheck, Key, ArrowLeft, Zap, Users, BarChart3 } from "lucide-react"; 
 import toast from "react-hot-toast";
@@ -23,7 +22,6 @@ const staggerContainer = {
 
 const Login = () => {
   const { login } = useContext(AuthContext);
-  const navigate = useNavigate();
   const baseUrl = process.env.REACT_APP_BACKEND_URL; 
 
   // --- Unified View State ---
@@ -66,19 +64,9 @@ const Login = () => {
       const data = await res.json();
 
       if (res.ok && data.token) {
-  login(data.token);
-
-  localStorage.setItem("user", JSON.stringify(data.user));
-  localStorage.setItem("role", data.user.role);
-
-  toast.success("Welcome back to Replicus! 🚀");
-
-  if (data.user.role === "admin") {
-    navigate("/analytics");
-  } else {
-    navigate("/home");
-  }
-}else {
+        toast.success("Welcome back to Replicus! 🚀");
+        login(data.token, data.user); // the login page then opens the right page
+      } else {
         toast.error(data.error || "Invalid credentials");
       }
     } catch (err) { toast.error("Server connection failed"); } 
@@ -221,9 +209,7 @@ const Login = () => {
 
   return (
     <>
-      <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" />
-      
-      <div className="main-wrapper">
+      <div className="main-wrapper" data-bs-theme="light">
         <Row className="m-0 min-vh-100">
           
           {/* ================= LEFT PANEL (FEATURES) ================= */}
