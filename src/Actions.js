@@ -1,10 +1,14 @@
 const Actions = {
     JOIN:'join',
-    SYNC_CODE:'sync_code',
     LEAVE:'leave',
     JOINED:'joined',
     DISCONNECTED:'disconnected',
-    CODE_CHANGE:'code_change',
+
+    // Shared code (Yjs)
+    DOC_SYNC:'doc_sync',               // full document, sent both ways on joining
+    DOC_UPDATE:'doc_update',           // one edit
+    AWARENESS_UPDATE:'awareness_update', // cursors and selections
+
     LANGUAGE_CHANGE:'language_change',
     SYNC_LANGUAGE:'sync_language',
 
@@ -16,8 +20,6 @@ INPUT_CHANGE: "input-change",
   RUN_STATE_CHANGE: "run-state-change",
 
   INPUT_SYNC: "input-sync",
-
-  CURSOR_POSITION: "cursor-position",
 
   CHECK_USERNAME: "check-username",
 

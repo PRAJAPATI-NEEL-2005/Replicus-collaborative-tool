@@ -2,8 +2,9 @@ import React, { useEffect, useRef } from "react";
 import { Play, FileCode2, Code2, Loader2, Volume2, VolumeX } from "lucide-react";
 import { useState} from "react"; // Ensure useState is imported
 import { basicSetup } from "codemirror";
-import { EditorView, Decoration, WidgetType } from "@codemirror/view";
-import { EditorState, Compartment, StateField, StateEffect, Annotation } from "@codemirror/state";
+import { EditorView, keymap } from "@codemirror/view";
+import { EditorState, Compartment } from "@codemirror/state";
+import { yCollab, yUndoManagerKeymap } from "y-codemirror.next";
 
 import { javascript } from "@codemirror/lang-javascript";
 import { python } from "@codemirror/lang-python";
@@ -15,68 +16,6 @@ import { sql } from "@codemirror/lang-sql";
 import { php } from "@codemirror/lang-php";
 import { json } from "@codemirror/lang-json";
 import { xml } from "@codemirror/lang-xml";
-
-import Actions from "../Actions";
-
-// Marks edits that come from the `code` prop rather than from this user's typing
-const externalChange = Annotation.define();
-
-// 🔥 Remote Cursor Setup
-const setRemoteCursorsEffect = StateEffect.define();
-
-const remoteCursorField = StateField.define({
-  create() { return Decoration.none; },
-  update(decorations, tr) {
-    decorations = decorations.map(tr.changes);
-    for (let effect of tr.effects) {
-      if (effect.is(setRemoteCursorsEffect)) return effect.value;
-    }
-    return decorations;
-  },
-  provide: f => EditorView.decorations.from(f),
-});
-
-class RemoteCursorWidget extends WidgetType {
-  constructor(username, color) {
-    super();
-    this.username = username;
-    this.color = color;
-  }
-  toDOM() {
-    const wrapper = document.createElement("span");
-    wrapper.style.position = "relative";
-
-    const caret = document.createElement("span");
-    caret.style.borderLeft = `2px solid ${this.color}`;
-    caret.style.marginLeft = "-1px";
-    caret.style.height = "1.2em";
-
-    const label = document.createElement("div");
-    label.textContent = this.username;
-    label.style.position = "absolute";
-    label.style.top = "-18px";
-    label.style.background = this.color;
-    label.style.color = "white";
-    label.style.fontSize = "10px";
-    label.style.padding = "2px 6px";
-    label.style.borderRadius = "4px";
-    label.style.whiteSpace = "nowrap";
-    label.style.fontWeight = "bold";
-    label.style.boxShadow = "0 2px 4px rgba(0,0,0,0.1)";
-
-    wrapper.appendChild(caret);
-    wrapper.appendChild(label);
-    return wrapper;
-  }
-}
-
-// 🎨 Color Generator
-const getColor = (id) => {
-  const colors = ["#ef4444", "#3b82f6", "#22c55e", "#a855f7", "#f59e0b", "#ec4899", "#14b8a6"];
-  let hash = 0;
-  for (let i = 0; i < id.length; i++) hash += id.charCodeAt(i);
-  return colors[hash % colors.length];
-};
 
 // 🌟 CodeMirror Layout Fixes (Crucial for Scrolling)
 const editorLayoutTheme = EditorView.theme({
@@ -99,13 +38,22 @@ const editorLayoutTheme = EditorView.theme({
   },
   "&.cm-focused": {
     outline: "none" // Remove default focus ring for a cleaner look
+  },
+  // Always show whose cursor it is, not only on hover
+  ".cm-ySelectionInfo": {
+    opacity: 1,
+    padding: "2px 6px",
+    borderRadius: "4px",
+    fontSize: "10px",
+    fontWeight: "bold",
+    fontFamily: "inherit"
   }
 });
 
 
 // 🧠 Editor Component
 const Editor = ({
-  code, setCode, language, handleLanguageChange, runCode, isRunning, socketRef, roomId, remoteCursors,
+  sharedCode, awareness, language, handleLanguageChange, runCode, isRunning,
 }) => {
 
 
@@ -169,20 +117,14 @@ const playKeystrokeSound = () => {
     if (!editorRef.current || viewRef.current) return;
 
     const startState = EditorState.create({
-      doc: code,
+      doc: sharedCode.toString(),
       extensions: [
+        // These come before basicSetup so that undo only reverts this user's own edits
+        keymap.of(yUndoManagerKeymap),
+        yCollab(sharedCode, awareness),
         basicSetup,
         editorLayoutTheme, // 🔥 Inject the layout fixes here
-        remoteCursorField,
         languageCompartment.current.of(getLanguageExtension(language)),
-        EditorView.updateListener.of((update) => {
-          const isExternal = update.transactions.some((tr) => tr.annotation(externalChange));
-          if (update.docChanged && !isExternal) setCode(update.state.doc.toString());
-          if (update.selectionSet) {
-            const pos = update.state.selection.main.head;
-            socketRef?.current?.emit(Actions.CURSOR_POSITION, { roomId, cursor: pos });
-          }
-        }),
       ],
     });
 
@@ -206,46 +148,6 @@ const playKeystrokeSound = () => {
       effects: languageCompartment.current.reconfigure(getLanguageExtension(language)),
     });
   }, [language]);
-
-  // 🔄 Sync Code
-  useEffect(() => {
-    if (!viewRef.current) return;
-    const currentDoc = viewRef.current.state.doc.toString();
-    if (currentDoc !== code) {
-      viewRef.current.dispatch({
-        changes: { from: 0, to: currentDoc.length, insert: code },
-        annotations: externalChange.of(true),
-      });
-    }
-  }, [code]);
-
-  // 👥 Render Remote Cursors
-  useEffect(() => {
-    if (!viewRef.current) return;
-    const docLength = viewRef.current.state.doc.length;
-    const decorations = [];
-
-    Object.entries(remoteCursors || {}).forEach(([socketId, data]) => {
-      if (!data || typeof data.position !== "number") return;
-      const pos = Math.max(0, Math.min(data.position, docLength));
-      const color = getColor(socketId);
-      decorations.push({
-        from: pos,
-        deco: Decoration.widget({
-          widget: new RemoteCursorWidget(data.username, color),
-          side: 1,
-        }),
-      });
-    });
-
-    decorations.sort((a, b) => a.from - b.from);
-    const ranges = decorations.map(d => d.deco.range(d.from));
-    const decoSet = Decoration.set(ranges, true);
-
-    viewRef.current.dispatch({
-      effects: setRemoteCursorsEffect.of(decoSet),
-    });
-  }, [remoteCursors]);
 
   const getFileExtension = (lang) => {
     const extensions = {

@@ -9,17 +9,33 @@ import { AuthContext } from "../context/AuthContext";
 import toast from "react-hot-toast";
 import { Copy, Share2, Save, LogOut, MessageSquare, Send, Terminal, Activity, Users } from "lucide-react"; // 🔥 Added Lucide Icons
 import { Spinner } from "react-bootstrap";
+import * as Y from "yjs";
+import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate, removeAwarenessStates } from "y-protocols/awareness";
+
+// Marks changes that came from the server, so that they aren't sent back
+const REMOTE = "remote";
+
+const CURSOR_COLORS = ["#ef4444", "#3b82f6", "#22c55e", "#a855f7", "#f59e0b", "#ec4899", "#14b8a6"];
+const getColor = (id) => {
+  let sum = 0;
+  for (let i = 0; i < id.length; i++) sum += id.charCodeAt(i);
+  return CURSOR_COLORS[sum % CURSOR_COLORS.length];
+};
+
 const Editorpage = () => {
   const { token } = useContext(AuthContext);
-  // False until this client has the room's code. Until then it only holds the default template.
-  const hasRoomCode = useRef(false);
+  // The shared code. Yjs merges everyone's edits, and awareness carries their cursors.
+  const [doc] = useState(() => new Y.Doc());
+  const [awareness] = useState(() => new Awareness(doc));
+  const sharedCode = doc.getText("code");
+  // False until this client has the room's language and input. Until then it only holds the defaults.
+  const hasRoomState = useRef(false);
   const { roomId } = useParams();
   const location = useLocation();
   const { username,user } = location.state || { username: "Anonymous" };
   const lastToastTimeRef = useRef(0);
   const chatEndRef = useRef(null);
   const socketRef = useRef(null);
-  const codeRef = useRef(null); 
   const reactNavigator = useNavigate();
   const languageRef = useRef(null); 
   const [clients, setClients] = useState([]);
@@ -31,8 +47,6 @@ const Editorpage = () => {
   const [output, setOutput] = useState("");
   const [inputValue, setInputValue] = useState("");
   const [isRunning, setIsRunning] = useState(false);
-
-  const [remoteCursors, setRemoteCursors] = useState({});
 
   const inputRef = useRef("");
 
@@ -61,7 +75,7 @@ const Editorpage = () => {
       const response = await fetch(`${process.env.REACT_APP_BACKEND_URL}/run`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "auth-token": token },
-        body: JSON.stringify({ language, code, input: inputValue, roomId, username }),
+        body: JSON.stringify({ language, code: sharedCode.toString(), input: inputValue, roomId, username }),
       });
 
       const data = await response.json();
@@ -82,21 +96,10 @@ const Editorpage = () => {
     }
   };
 
-  const [code, setCode] = useState(`// Welcome to the Replicus collaborative terminal!
-// Start writing your code here.
-
-function greet(name) {
-  return "Hello, " + name + "!";
-}
-
-console.log(greet("Developer"));
-`);
-
   useEffect(() => { chatEndRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages]);
-  useEffect(() => { codeRef.current = code; }, [code]);
   useEffect(() => { languageRef.current = language; }, [language]);
-  // When we are alone in the room, our code is the room's code
-  useEffect(() => { if (clients.length === 1) hasRoomCode.current = true; }, [clients]);
+  // When we are alone in the room, our settings are the room's settings
+  useEffect(() => { if (clients.length === 1) hasRoomState.current = true; }, [clients]);
 
   useEffect(() => {
     const init = async () => {
@@ -111,7 +114,36 @@ console.log(greet("Developer"));
         reactNavigator("/");
       }
 
-      socketRef.current.emit(Actions.JOIN, { roomId, username,userId: user.id,  email: user.email });
+      const socket = socketRef.current;
+
+      const sendCursor = () => {
+        if (!socket.connected) return;
+        socket.emit(Actions.AWARENESS_UPDATE, { roomId, update: encodeAwarenessUpdate(awareness, [doc.clientID]) });
+      };
+
+      // Runs on every connection, so after a drop we rejoin and both sides swap missed edits
+      socket.on("connect", () => {
+        socket.emit(Actions.JOIN, { roomId, username,userId: user.id,  email: user.email });
+        awareness.setLocalStateField("user", { name: username, color: getColor(socket.id), socketId: socket.id });
+      });
+
+      socket.on(Actions.DOC_SYNC, ({ update, stateVector }) => {
+        Y.applyUpdate(doc, new Uint8Array(update), REMOTE);
+        socket.emit(Actions.DOC_UPDATE, { roomId, update: Y.encodeStateAsUpdate(doc, new Uint8Array(stateVector)) });
+      });
+
+      // Edits made while offline are sent by the DOC_SYNC reply above
+      doc.on("update", (update, origin) => {
+        if (origin !== REMOTE && socket.connected) socket.emit(Actions.DOC_UPDATE, { roomId, update });
+      });
+
+      awareness.on("update", ({ added, updated, removed }) => {
+        if ([...added, ...updated, ...removed].includes(doc.clientID)) sendCursor();
+      });
+
+      socket.on(Actions.AWARENESS_UPDATE, ({ update }) => {
+        applyAwarenessUpdate(awareness, new Uint8Array(update), REMOTE);
+      });
 
       socketRef.current.on(Actions.JOINED, ({ clients, username, socketId }) => {
         if (username !== location.state.username) {
@@ -119,10 +151,10 @@ console.log(greet("Developer"));
         }
         setClients(clients);
 
-        // Don't reply to our own join, and never send the default template to others
-        if (socketId === socketRef.current.id || !hasRoomCode.current) return;
+        if (socketId === socketRef.current.id) return; // no need to reply to our own join
+        sendCursor();
+        if (!hasRoomState.current) return; // never send the defaults to others
 
-        socketRef.current.emit(Actions.SYNC_CODE, { code: codeRef.current, socketId });
         socketRef.current.emit(Actions.SYNC_LANGUAGE, { socketId, language: languageRef.current });
         socketRef.current.emit(Actions.INPUT_SYNC, { socketId, input: inputRef.current });
       });
@@ -130,18 +162,12 @@ console.log(greet("Developer"));
       socketRef.current.on(Actions.DISCONNECTED, ({ socketId, username }) => {
         toast.success(`${username} left the room.`);
         setClients((prev) => prev.filter((client) => client.socketId !== socketId));
-        setRemoteCursors(prev => {
-          const updated = { ...prev };
-          delete updated[socketId];
-          return updated;
-        });
+        const left = [...awareness.getStates()].filter(([, state]) => state.user?.socketId === socketId);
+        removeAwarenessStates(awareness, left.map(([clientId]) => clientId), REMOTE);
       });
 
-      socketRef.current.on(Actions.CODE_CHANGE, ({ code, username }) => {
-        if (code !== null) {
-          hasRoomCode.current = true;
-          setCode(code);
-        }
+      socketRef.current.on(Actions.DOC_UPDATE, ({ update, username }) => {
+        Y.applyUpdate(doc, new Uint8Array(update), REMOTE);
         const now = Date.now();
         if (now - lastToastTimeRef.current > 3000) {
           toast.success(`Code updated by ${username}`);
@@ -149,17 +175,14 @@ console.log(greet("Developer"));
         }
       });
 
-      socketRef.current.on(Actions.SYNC_CODE, ({ code }) => {
-        // Every member replies. Use the first, because later replies may be older than edits already received.
-        if (code === null || hasRoomCode.current) return;
-        hasRoomCode.current = true;
-        setCode(code);
-      });
       socketRef.current.on(Actions.LANGUAGE_CHANGE, ({ language, username }) => {
         setLanguage(language);
         toast.success(`${username} changed language to ${language}`);
       });
-      socketRef.current.on(Actions.SYNC_LANGUAGE, ({ language }) => { setLanguage(language); });
+      socketRef.current.on(Actions.SYNC_LANGUAGE, ({ language }) => {
+        hasRoomState.current = true;
+        setLanguage(language);
+      });
 
       socketRef.current.on(Actions.RUN_STATE_CHANGE, ({ isRunning, username }) => {
         setIsRunning(isRunning);
@@ -189,19 +212,18 @@ console.log(greet("Developer"));
           toast.success(`New message from ${data.username}`);
         }
       });
-
-      socketRef.current.on(Actions.CURSOR_POSITION, ({ cursor, username, socketId }) => {
-        setRemoteCursors(prev => ({ ...prev, [socketId]: { position: cursor, username } }));
-      });
     };
 
     init();
 
     return () => {
+      awareness.destroy();
+      doc.destroy();
       socketRef.current?.off(Actions.JOINED);
       socketRef.current?.off(Actions.DISCONNECTED);
-      socketRef.current?.off(Actions.CODE_CHANGE);
-      socketRef.current?.off(Actions.SYNC_CODE);
+      socketRef.current?.off(Actions.DOC_SYNC);
+      socketRef.current?.off(Actions.DOC_UPDATE);
+      socketRef.current?.off(Actions.AWARENESS_UPDATE);
       socketRef.current?.off(Actions.LANGUAGE_CHANGE);
       socketRef.current?.off(Actions.SYNC_LANGUAGE);
       socketRef.current?.off(Actions.RECEIVE_MESSAGE);
@@ -212,11 +234,6 @@ console.log(greet("Developer"));
       socketRef.current?.disconnect();
     };
   }, []);
-
-  const handleCodeChange = (newCode) => {
-    setCode(newCode);
-    socketRef.current?.emit(Actions.CODE_CHANGE, { roomId, code: newCode });
-  };
 
   const [copied, setCopied] = useState(false);
 
@@ -247,7 +264,7 @@ console.log(greet("Developer"));
       };
       const handle = await window.showSaveFilePicker(options);
       const writable = await handle.createWritable();
-      await writable.write(code);
+      await writable.write(sharedCode.toString());
       await writable.close();
       toast.success("File saved securely!");
     } catch (err) {
@@ -358,18 +375,14 @@ console.log(greet("Developer"));
         {/* Editor Area */}
         <div className="flex-grow-1 d-flex flex-column" style={{ minHeight: 0 }}>
           <Editor
-            code={code}
-            setCode={handleCodeChange}
+            sharedCode={sharedCode}
+            awareness={awareness}
             language={language}
             setLanguage={setLanguage}
             handleLanguageChange={handleLanguageChange}
             runCode={runCode}
             isRunning={isRunning}
             isRunnable={runnableLanguages.includes(language)}
-            socketRef={socketRef}
-            roomId={roomId}
-            username={username}
-            remoteCursors={remoteCursors}
           />
         </div>
 
