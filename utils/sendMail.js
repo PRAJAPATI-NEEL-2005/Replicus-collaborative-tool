@@ -1,14 +1,47 @@
 const nodemailer = require("nodemailer");
 
-const sendMail = async (email, otp, type = "signup") => {
+const SENDER_NAME = "Replicus Security";
+const TIMEOUT = 10 * 1000;
+
+// Sends over HTTPS. Render's free plan blocks the SMTP ports that Gmail needs.
+const sendWithBrevo = async (to, subject, html) => {
+  const res = await fetch("https://api.brevo.com/v3/smtp/email", {
+    method: "POST",
+    headers: { "api-key": process.env.BREVO_API_KEY, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      sender: { name: SENDER_NAME, email: process.env.EMAIL_USER },
+      to: [{ email: to }],
+      subject,
+      htmlContent: html,
+    }),
+    signal: AbortSignal.timeout(TIMEOUT),
+  });
+
+  if (!res.ok) throw new Error(`Brevo returned ${res.status}: ${await res.text()}`);
+};
+
+const sendWithGmail = async (to, subject, html) => {
   const transporter = nodemailer.createTransport({
     service: "gmail",
     auth: {
       user: process.env.EMAIL_USER,
       pass: process.env.EMAIL_PASS, // App password
     },
+    // Without these, a blocked port keeps the user waiting for 2 minutes
+    connectionTimeout: TIMEOUT,
+    greetingTimeout: TIMEOUT,
+    socketTimeout: TIMEOUT,
   });
 
+  await transporter.sendMail({
+    from: `"${SENDER_NAME}" <${process.env.EMAIL_USER}>`,
+    to,
+    subject,
+    html,
+  });
+};
+
+const sendMail = async (email, otp, type = "signup") => {
   // Dynamic Content Variables
   let subjectText = "";
   let headingText = "";
@@ -91,12 +124,8 @@ const sendMail = async (email, otp, type = "signup") => {
     </html>
   `;
 
-  await transporter.sendMail({
-    from: `"Replicus Security" <${process.env.EMAIL_USER}>`,
-    to: email,
-    subject: subjectText, // 🔥 Uses the dynamic subject
-    html: htmlTemplate,
-  });
+  const send = process.env.BREVO_API_KEY ? sendWithBrevo : sendWithGmail;
+  await send(email, subjectText, htmlTemplate);
 };
 
 module.exports = sendMail;
