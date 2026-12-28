@@ -7,6 +7,8 @@ const http = require("http");
 const { Server } = require("socket.io");
 const Actions = require("./src/Actions");
 const mongoose = require("mongoose");
+const Y = require("yjs");
+const { getRoomDoc, deleteRoomDoc } = require("./utils/roomDocs");
 const connectToMongo = require("./config/db");
 const User = require("./models/User");
 const fetchUser = require("./middleware/fetchUser");
@@ -117,6 +119,9 @@ function getAllConnectedClients(roomId) {
     })
   );
 }
+// Drop a room's shared code once the last person has left
+io.of("/").adapter.on("delete-room", deleteRoomDoc);
+
 const isText = (value) => typeof value === "string" && value.trim() !== "";
 
 // An invalid userId is dropped so that the log entry can still be saved
@@ -144,6 +149,18 @@ io.on("connection", (socket) => {
 
     userSocketMap[socket.id] = username;
     socket.join(roomId);
+
+    const doc = getRoomDoc(roomId, (update, sender) => {
+      sender.to(roomId).emit(Actions.DOC_UPDATE, {
+        update,
+        username: userSocketMap[sender.id],
+      });
+    });
+    // The state vector tells the client which of its edits the server is missing
+    socket.emit(Actions.DOC_SYNC, {
+      update: Y.encodeStateAsUpdate(doc),
+      stateVector: Y.encodeStateVector(doc),
+    });
 
     const clients = getAllConnectedClients(roomId);
 
@@ -179,19 +196,16 @@ io.on("connection", (socket) => {
 
 
 
-  // that event emmited when user changes the code and other user receive the code here
-  on(Actions.CODE_CHANGE, ({ roomId, code }) => {
-    socket.in(roomId).emit(Actions.CODE_CHANGE, { 
-      code,
-      username: userSocketMap[socket.id], // ⭐ Include username in the broadcast
-
-
-     });
+  // Merge an edit into the room's document. The document then sends it to everyone else.
+  on(Actions.DOC_UPDATE, ({ roomId, update }) => {
+    if (!isText(roomId) || !socket.rooms.has(roomId) || !Buffer.isBuffer(update)) return;
+    Y.applyUpdate(getRoomDoc(roomId), update, socket);
   });
 
-  //event emmited when user join the room and the code is sent to them here
-  on(Actions.SYNC_CODE, ({ socketId, code }) => {
-    io.to(socketId).emit(Actions.SYNC_CODE, { code });
+  // Cursors and selections are only passed on, never stored
+  on(Actions.AWARENESS_UPDATE, ({ roomId, update }) => {
+    if (!isText(roomId) || !socket.rooms.has(roomId) || !Buffer.isBuffer(update)) return;
+    socket.to(roomId).emit(Actions.AWARENESS_UPDATE, { update });
   });
 
     // LANGUAGE CHANGE BROADCAST
@@ -251,14 +265,6 @@ on(Actions.INPUT_SYNC, ({ socketId, input }) => {
   io.to(socketId).emit(Actions.INPUT_SYNC, { input });
 });
 
-// 🔹 CURSOR POSITION
-on(Actions.CURSOR_POSITION, ({ roomId, cursor }) => {
-  socket.in(roomId).emit(Actions.CURSOR_POSITION, {
-    cursor,
-    username: userSocketMap[socket.id],
-    socketId: socket.id,
-  });
-});
 
 
 

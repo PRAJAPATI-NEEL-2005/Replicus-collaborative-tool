@@ -5,6 +5,13 @@ const User = require("./models/User");
 require("dotenv").config(); 
 
 const createAdmin = async () => {
+  const password = process.env.ADMIN_PASSWORD;
+
+  if (!password || password.length < 12) {
+    console.error("Set ADMIN_PASSWORD to a password of at least 12 characters, then run this again.");
+    process.exit(1);
+  }
+
   try {
     // 1. Connect to Database
     await mongoose.connect(process.env.MONGO_URI );
@@ -17,11 +24,11 @@ const createAdmin = async () => {
       process.exit();
     }
 
-    // 3. Hash the hardcoded password
+    // 3. Hash the password
     const salt = await bcrypt.genSalt(10);
-    const hashedPassword = await bcrypt.hash("9408440795", salt);
+    const hashedPassword = await bcrypt.hash(password, salt);
 
-    // 4. Create the hardcoded Admin
+    // 4. Create the admin
     const adminUser = new User({
       name: "NeelAdmin",
       email: "workspace10072005@gmail.com",
