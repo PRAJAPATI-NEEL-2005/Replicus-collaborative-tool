@@ -40,6 +40,11 @@ const findUserByOtp = async (email, otp) => {
   return user && user.otp === otp ? user : null;
 };
 
+const handleMailError = (res, err) => {
+  console.error("Could not send OTP email:", err.message);
+  res.status(503).json({ error: "We couldn't send the email. Please try again later." });
+};
+
 // Every field these routes accept is text. Rejecting anything else stops
 // MongoDB query objects such as { "$ne": null } being sent as an email.
 router.use((req, res, next) => {
@@ -76,11 +81,16 @@ router.post("/signup", async (req, res) => {
 
     await user.save();
 
-    await sendMail(user.email, user.otp, "signup");
+    try {
+      await sendMail(user.email, user.otp, "signup");
+    } catch (err) {
+      return handleMailError(res, err);
+    }
 
     res.json({ success: true, message: "OTP sent to email" });
 
   } catch (err) {
+    console.error("Signup failed:", err.message);
     res.status(500).json({ error: "Server error" });
   }
 });
@@ -116,11 +126,16 @@ router.post("/forgot-password", async (req, res) => {
 
     await user.save();
 
-    await sendMail(user.email, user.otp, "reset");
+    try {
+      await sendMail(user.email, user.otp, "reset");
+    } catch (err) {
+      return handleMailError(res, err);
+    }
 
     res.json({ success: true, message: "OTP sent to email" });
 
   } catch (err) {
+    console.error("Forgot password failed:", err.message);
     res.status(500).json({ error: "Server error" });
   }
 });
@@ -213,7 +228,8 @@ router.post('/login', async (req, res) => {
       }});
 
   } catch (err) {
-    res.status(500).send("Server Error");
+    console.error("Login failed:", err.message);
+    res.status(500).json({ error: "Server error" });
   }
 });
 
