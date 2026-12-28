@@ -1,15 +1,18 @@
-import React, { useEffect, useState, useRef } from "react";
+import React, { useContext, useEffect, useState, useRef } from "react";
 import Editor from "./Editor";
 import { useParams, useLocation, useNavigate } from "react-router-dom";
 import Client from "./Client";
 import Logo from "./logo.png";
 import { initsocket } from "../socket";
 import Actions from "../Actions";
+import { AuthContext } from "../context/AuthContext";
 import toast from "react-hot-toast";
 import { Copy, Share2, Save, LogOut, MessageSquare, Send, Terminal, Activity, Users } from "lucide-react"; // 🔥 Added Lucide Icons
 import { Spinner } from "react-bootstrap";
 const Editorpage = () => {
-  const isRemoteUpdate = useRef(false);
+  const { token } = useContext(AuthContext);
+  // False until this client has the room's code. Until then it only holds the default template.
+  const hasRoomCode = useRef(false);
   const { roomId } = useParams();
   const location = useLocation();
   const { username,user } = location.state || { username: "Anonymous" };
@@ -57,8 +60,8 @@ const Editorpage = () => {
 
       const response = await fetch(`${process.env.REACT_APP_BACKEND_URL}/run`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ language, code, input: inputValue,roomId: roomId, userId: user?._id || null, username: username,email: user?.email || null }),
+        headers: { "Content-Type": "application/json", "auth-token": token },
+        body: JSON.stringify({ language, code, input: inputValue, roomId, username }),
       });
 
       const data = await response.json();
@@ -92,6 +95,8 @@ console.log(greet("Developer"));
   useEffect(() => { chatEndRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages]);
   useEffect(() => { codeRef.current = code; }, [code]);
   useEffect(() => { languageRef.current = language; }, [language]);
+  // When we are alone in the room, our code is the room's code
+  useEffect(() => { if (clients.length === 1) hasRoomCode.current = true; }, [clients]);
 
   useEffect(() => {
     const init = async () => {
@@ -106,13 +111,17 @@ console.log(greet("Developer"));
         reactNavigator("/");
       }
 
-      socketRef.current.emit(Actions.JOIN, { roomId, username,userId: user._id,  email: user.email });
+      socketRef.current.emit(Actions.JOIN, { roomId, username,userId: user.id,  email: user.email });
 
       socketRef.current.on(Actions.JOINED, ({ clients, username, socketId }) => {
         if (username !== location.state.username) {
           toast.success(`${username} joined the room.`);
         }
         setClients(clients);
+
+        // Don't reply to our own join, and never send the default template to others
+        if (socketId === socketRef.current.id || !hasRoomCode.current) return;
+
         socketRef.current.emit(Actions.SYNC_CODE, { code: codeRef.current, socketId });
         socketRef.current.emit(Actions.SYNC_LANGUAGE, { socketId, language: languageRef.current });
         socketRef.current.emit(Actions.INPUT_SYNC, { socketId, input: inputRef.current });
@@ -130,7 +139,7 @@ console.log(greet("Developer"));
 
       socketRef.current.on(Actions.CODE_CHANGE, ({ code, username }) => {
         if (code !== null) {
-          isRemoteUpdate.current = true;
+          hasRoomCode.current = true;
           setCode(code);
         }
         const now = Date.now();
@@ -140,7 +149,12 @@ console.log(greet("Developer"));
         }
       });
 
-      socketRef.current.on(Actions.SYNC_CODE, ({ code }) => { if (code !== null) setCode(code); });
+      socketRef.current.on(Actions.SYNC_CODE, ({ code }) => {
+        // Every member replies. Use the first, because later replies may be older than edits already received.
+        if (code === null || hasRoomCode.current) return;
+        hasRoomCode.current = true;
+        setCode(code);
+      });
       socketRef.current.on(Actions.LANGUAGE_CHANGE, ({ language, username }) => {
         setLanguage(language);
         toast.success(`${username} changed language to ${language}`);
@@ -201,10 +215,6 @@ console.log(greet("Developer"));
 
   const handleCodeChange = (newCode) => {
     setCode(newCode);
-    if (isRemoteUpdate.current) {
-      isRemoteUpdate.current = false;
-      return;
-    }
     socketRef.current?.emit(Actions.CODE_CHANGE, { roomId, code: newCode });
   };
 
@@ -252,7 +262,7 @@ console.log(greet("Developer"));
 
   const sendMessage = () => {
     if (!messageInput.trim()) return;
-    socketRef.current.emit(Actions.SEND_MESSAGE, { roomId, message: messageInput, username ,userId: user._id,  email: user.email});
+    socketRef.current.emit(Actions.SEND_MESSAGE, { roomId, message: messageInput, username ,userId: user.id,  email: user.email});
     setMessageInput("");
   };
 

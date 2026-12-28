@@ -25,7 +25,8 @@ const UserSchema = new mongoose.Schema({
   },
   isVerified: { type: Boolean, default: false },
   otp: String,
-  otpExpiry: Date
+  otpExpiry: Date,
+  otpAttempts: { type: Number, default: 0 }
 });
 
 module.exports = mongoose.model('User', UserSchema);

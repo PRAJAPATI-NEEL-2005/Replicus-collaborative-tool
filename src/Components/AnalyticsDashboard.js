@@ -32,14 +32,20 @@ const AnalyticsDashboard = () => {
   const token = localStorage.getItem("token");
   const headers = { "Content-Type": "application/json", "auth-token": token };
 
+  const getJson = async (path) => {
+    const res = await fetch(`${base}/api/analytics${path}`, { headers });
+    if (!res.ok) throw new Error(`${path} failed with status ${res.status}`);
+    return res.json();
+  };
+
   const fetchDashboardData = async () => {
     try {
       const [overview, roomJoins, roomVolume, roomCodeRuns, recentSessions] = await Promise.all([
-        fetch(`${base}/api/analytics/overview`, { headers }).then(r => r.json()),
-        fetch(`${base}/api/analytics/rooms/joins`, { headers }).then(r => r.json()),
-        fetch(`${base}/api/analytics/rooms/volume`, { headers }).then(r => r.json()),
-        fetch(`${base}/api/analytics/rooms/code-runs`, { headers }).then(r => r.json()),
-        fetch(`${base}/api/analytics/recent-sessions`, { headers }).then(r => r.json())
+        getJson("/overview"),
+        getJson("/rooms/joins"),
+        getJson("/rooms/volume"),
+        getJson("/rooms/code-runs"),
+        getJson("/recent-sessions")
       ]);
 
       setData({ overview, roomJoins, roomVolume, roomCodeRuns, recentSessions });
@@ -56,8 +62,8 @@ const AnalyticsDashboard = () => {
     setLoadingActivity(true);
     try {
       const [chatData, codeData] = await Promise.all([
-        fetch(`${base}/api/analytics/rooms/${roomId}/user-activity`, { headers }).then(r => r.json()),
-        fetch(`${base}/api/analytics/rooms/${roomId}/code-activity`, { headers }).then(r => r.json())
+        getJson(`/rooms/${roomId}/user-activity`),
+        getJson(`/rooms/${roomId}/code-activity`)
       ]);
       
       setRoomActivity(chatData);

@@ -6,7 +6,11 @@ require("dotenv").config();
 const http = require("http");
 const { Server } = require("socket.io");
 const Actions = require("./src/Actions");
+const mongoose = require("mongoose");
 const connectToMongo = require("./config/db");
+const User = require("./models/User");
+const fetchUser = require("./middleware/fetchUser");
+const runLimit = require("./middleware/runLimit");
 connectToMongo();
 
 
@@ -36,8 +40,8 @@ app.use('/api/auth', require('./routes/auth'));
 app.use('/api/analytics', require('./routes/analytics'));
 
 //run code api
-app.post("/run", async (req, res) => {
-  const { code, language, input ,roomId, userId, username, email} = req.body;
+app.post("/run", fetchUser, runLimit, async (req, res) => {
+  const { code, language, input ,roomId, username } = req.body || {};
 
   try {
     // Map your frontend language to JDoodle format
@@ -64,11 +68,14 @@ app.post("/run", async (req, res) => {
   });    }
 
       if (roomId && username) {
+      // Who ran the code comes from the login token, not from the request body
+      const user = await User.findById(req.user.id).select("email");
+
       await CodeRunLog.create({
         roomId,
-        userId,
+        userId: req.user.id,
         username,
-        email,
+        email: user?.email,
         language
       });
     }
@@ -110,23 +117,33 @@ function getAllConnectedClients(roomId) {
     })
   );
 }
+const isText = (value) => typeof value === "string" && value.trim() !== "";
+
+// An invalid userId is dropped so that the log entry can still be saved
+const toUserId = (id) => (mongoose.isObjectIdOrHexString(id) ? id : undefined);
+
     // socket connection happend here
 io.on("connection", (socket) => {
   console.log("socket connected:", socket.id);
 
+  // An error thrown inside a socket handler would stop the whole server,
+  // so register every handler through this instead of socket.on
+  const on = (event, handler) => {
+    socket.on(event, async (payload) => {
+      try {
+        await handler(payload ?? {});
+      } catch (error) {
+        console.error(`Socket event "${event}" failed:`, error.message);
+      }
+    });
+  };
+
   //event emitted when user join the room
-  socket.on(Actions.JOIN,async ({ roomId, username ,userId, email}) => {
+  on(Actions.JOIN,async ({ roomId, username ,userId, email}) => {
+    if (!isText(roomId) || !isText(username)) return;
+
     userSocketMap[socket.id] = username;
     socket.join(roomId);
-
-       await RoomLog.create({
-      roomId,
-      userId,
-      username,
-      email
-    });
-
-     
 
     const clients = getAllConnectedClients(roomId);
 
@@ -137,10 +154,18 @@ io.on("connection", (socket) => {
         socketId: socket.id,
       });
     });
+
+    // Logged last so that a slow or failing database can't stop people joining
+    await RoomLog.create({
+      roomId,
+      userId: toUserId(userId),
+      username,
+      email
+    });
   });
 
     // Check username availability
-      socket.on(Actions.CHECK_USERNAME, async ({ roomId, username }) => {
+      on(Actions.CHECK_USERNAME, async ({ roomId, username }) => {
     const clients = getAllConnectedClients(roomId);
     const isUsernameTaken = clients.some(client => client.username === username);
 
@@ -155,7 +180,7 @@ io.on("connection", (socket) => {
 
 
   // that event emmited when user changes the code and other user receive the code here
-  socket.on(Actions.CODE_CHANGE, ({ roomId, code }) => {
+  on(Actions.CODE_CHANGE, ({ roomId, code }) => {
     socket.in(roomId).emit(Actions.CODE_CHANGE, { 
       code,
       username: userSocketMap[socket.id], // ⭐ Include username in the broadcast
@@ -165,12 +190,12 @@ io.on("connection", (socket) => {
   });
 
   //event emmited when user join the room and the code is sent to them here
-  socket.on(Actions.SYNC_CODE, ({ socketId, code }) => {
+  on(Actions.SYNC_CODE, ({ socketId, code }) => {
     io.to(socketId).emit(Actions.SYNC_CODE, { code });
   });
 
     // LANGUAGE CHANGE BROADCAST
-  socket.on(Actions.LANGUAGE_CHANGE, ({ roomId, language }) => {
+  on(Actions.LANGUAGE_CHANGE, ({ roomId, language }) => {
     socket.in(roomId).emit(Actions.LANGUAGE_CHANGE, { 
       language ,
       username: userSocketMap[socket.id], 
@@ -179,53 +204,55 @@ io.on("connection", (socket) => {
   });
 
   //  LANGUAGE SYNC FOR NEW USER
-  socket.on(Actions.SYNC_LANGUAGE, ({ socketId, language }) => {
+  on(Actions.SYNC_LANGUAGE, ({ socketId, language }) => {
     io.to(socketId).emit(Actions.SYNC_LANGUAGE, { language });
   });
 
   // Handle chat messages
-  socket.on(Actions.SEND_MESSAGE, async ({ roomId, message, username, userId, email }) => {
-   await Chat.create({
-    roomId,
-    userId,
-    username,
-    email,
-    message
-  });
+  on(Actions.SEND_MESSAGE, async ({ roomId, message, username, userId, email }) => {
+  if (!isText(roomId) || !isText(message)) return;
 
   io.in(roomId).emit(Actions.RECEIVE_MESSAGE, {
     message,
     username:userSocketMap[socket.id],
     time: new Date().toLocaleTimeString(),
   });
+
+   await Chat.create({
+    roomId,
+    userId: toUserId(userId),
+    username,
+    email,
+    message
+  });
 });
 
 // 🔹 INPUT change
-socket.on(Actions.INPUT_CHANGE, ({ roomId, input }) => {
+on(Actions.INPUT_CHANGE, ({ roomId, input }) => {
   socket.in(roomId).emit(Actions.INPUT_CHANGE, { input,
     username: userSocketMap[socket.id],
    });
 });
 
 // 🔹 OUTPUT change
-socket.on(Actions.OUTPUT_UPDATE, ({ roomId, output }) => {
+on(Actions.OUTPUT_UPDATE, ({ roomId, output }) => {
   socket.in(roomId).emit(Actions.OUTPUT_UPDATE, { output });
 });
 
 // 🔹 RUN STATE change
-socket.on(Actions.RUN_STATE_CHANGE, ({ roomId, isRunning }) => {
+on(Actions.RUN_STATE_CHANGE, ({ roomId, isRunning }) => {
   socket.in(roomId).emit(Actions.RUN_STATE_CHANGE, { isRunning
     ,username: userSocketMap[socket.id], 
   });
 });
 
 // 🔹 INPUT SYNC for new user
-socket.on(Actions.INPUT_SYNC, ({ socketId, input }) => {
+on(Actions.INPUT_SYNC, ({ socketId, input }) => {
   io.to(socketId).emit(Actions.INPUT_SYNC, { input });
 });
 
 // 🔹 CURSOR POSITION
-socket.on(Actions.CURSOR_POSITION, ({ roomId, cursor }) => {
+on(Actions.CURSOR_POSITION, ({ roomId, cursor }) => {
   socket.in(roomId).emit(Actions.CURSOR_POSITION, {
     cursor,
     username: userSocketMap[socket.id],
