@@ -34,6 +34,16 @@ test("running code uses the saved file and input, and shows everyone the result"
   assert.equal(a.seen(Actions.RUN_STATE).at(-1).running, false, "it doesn't stay stuck on running");
 });
 
+test("a program that takes too long gets a helpful message", async () => {
+  const roomId = await makeRoom(ann);
+  const a = await connect(ann, roomId);
+  runner.output = "\n\n JDoodle - Timeout \nIf your program reads input, please enter the inputs in the STDIN box above";
+  const run = await ann.call("POST", `/api/rooms/${roomId}/docs/shared/run`, { fileId: a.fileId() });
+  runner.output = null;
+  assert.match(run.output, /took too long.*input can't be empty/);
+  assert.equal(run.failed, true);
+});
+
 test("TypeScript is converted, and its errors are shown", async () => {
   const roomId = await makeRoom(ann, { language: "typescript" });
   const a = await connect(ann, roomId);

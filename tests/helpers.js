@@ -21,11 +21,11 @@ const { io } = require("socket.io-client");
 const Actions = require("../src/Actions");
 
 // The fake runner prints its input in capitals, or fails when told to
-const runner = { calls: [], fail: false };
+const runner = { calls: [], fail: false, output: null };
 axios.post = async (url, body) => {
   runner.calls.push(body);
   if (runner.fail) throw new Error("runner down");
-  return { data: { output: `${body.stdin.toUpperCase()}\n`, cpuTime: "0.01", memory: "100" } };
+  return { data: { output: runner.output ?? `${body.stdin.toUpperCase()}\n`, cpuTime: "0.01", memory: "100" } };
 };
 
 const User = require("../models/User");

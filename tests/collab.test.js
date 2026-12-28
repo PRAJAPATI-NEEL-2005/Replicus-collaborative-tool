@@ -39,7 +39,7 @@ test("people typing at once lose nothing", async () => {
 test("a room's code is kept after everyone leaves", async () => {
   const roomId = await makeRoom(ann, { language: "python" });
   const tab = await connect(ann, roomId);
-  assert.match(tab.text().toString(), /import sys/);
+  assert.match(tab.text().toString(), /def greet/);
   tab.text().insert(0, "# kept\n");
   await wait(100);
   tab.socket.disconnect();

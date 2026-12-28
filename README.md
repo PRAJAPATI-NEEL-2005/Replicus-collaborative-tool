@@ -71,7 +71,7 @@ The server tests start the real server with a new database, which they delete af
 
 | What | Limit |
 | --- | --- |
-| Running code | 50 per user per day (`RUNS_PER_DAY`), 10 per minute |
+| Running code | 50 per user per day (`RUNS_PER_DAY`), 10 per minute. A program that reads input needs some, as JDoodle never ends an empty input. |
 | AI helper | 20 per user and 200 in total per day |
 | Room | 200 members, 30 files, 10 tests, about 1 MB of code |
 | Login and codes | 30 attempts per account in 15 minutes |

@@ -17,6 +17,8 @@ const JDOODLE = {
   php: ["php", "4"],
 };
 
+const TIMED_OUT = "The program took too long and was stopped. Look for a loop that never ends. If the program reads input, the input can't be empty.";
+
 const canRun = (language) => Object.hasOwn(JDOODLE, language);
 
 // Protects the JDoodle credits. Each test case uses one, so it counts as one run.
@@ -43,7 +45,10 @@ const execute = async (language, code, stdin = "") => {
       clientSecret: process.env.JDOODLE_CLIENT_SECRET,
       script, stdin, language: name, versionIndex,
     }, { timeout: 30000 });
-    return { output: String(data.output ?? ""), cpuTime: data.cpuTime, memory: data.memory };
+    const output = String(data.output ?? "");
+    // JDoodle's own message is about its website
+    if (/^\s*JDoodle - Timeout/.test(output)) return { output: TIMED_OUT, failed: true };
+    return { output, cpuTime: data.cpuTime, memory: data.memory };
   } catch (error) {
     console.error("JDoodle failed:", error.response?.status, error.response?.data?.error || error.message);
     if (error.response?.status === 429) throw new HttpError(503, "Code running has reached its limit for today. Try again tomorrow.");

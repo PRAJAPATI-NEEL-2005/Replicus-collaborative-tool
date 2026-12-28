@@ -1,54 +1,42 @@
-// Languages and their starter code, shared by the server and the client
+// Languages and their starter code, shared by the server and the client.
+// Starter code can't read input: JDoodle never ends an empty input, so it would hang in a new room.
 const LANGUAGES = {
   javascript: {
     label: "JavaScript", ext: "js", runnable: true,
-    template: `// Reads all the input, then prints a greeting
-const input = require("fs").readFileSync(0, "utf8").trim();
-
-function greet(name) {
-  return "Hello, " + (name || "World") + "!";
+    template: `function greet(name) {
+  return "Hello, " + name + "!";
 }
 
-console.log(greet(input));
+console.log(greet("World"));
 `,
   },
   typescript: {
     label: "TypeScript", ext: "ts", runnable: true,
-    template: `declare const require: any;
-const input: string = require("fs").readFileSync(0, "utf8").trim();
-
-function greet(name: string): string {
-  return "Hello, " + (name || "World") + "!";
+    template: `function greet(name: string): string {
+  return "Hello, " + name + "!";
 }
 
-console.log(greet(input));
+console.log(greet("World"));
 `,
   },
   python: {
     label: "Python", ext: "py", runnable: true,
-    template: `import sys
+    template: `def greet(name):
+    return f"Hello, {name}!"
 
 
-def greet(name):
-    return f"Hello, {name or 'World'}!"
-
-
-print(greet(sys.stdin.read().strip()))
+print(greet("World"))
 `,
   },
   java: {
     label: "Java", ext: "java", runnable: true,
-    template: `import java.util.Scanner;
-
-public class Main {
+    template: `public class Main {
     static String greet(String name) {
-        return "Hello, " + (name.isEmpty() ? "World" : name) + "!";
+        return "Hello, " + name + "!";
     }
 
     public static void main(String[] args) {
-        Scanner scanner = new Scanner(System.in);
-        String name = scanner.hasNextLine() ? scanner.nextLine().trim() : "";
-        System.out.println(greet(name));
+        System.out.println(greet("World"));
     }
 }
 `,
@@ -59,10 +47,12 @@ public class Main {
 #include <string>
 using namespace std;
 
+string greet(string name) {
+    return "Hello, " + name + "!";
+}
+
 int main() {
-    string name;
-    getline(cin, name);
-    cout << "Hello, " << (name.empty() ? "World" : name) << "!" << endl;
+    cout << greet("World") << endl;
     return 0;
 }
 `,
@@ -70,12 +60,13 @@ int main() {
   c: {
     label: "C", ext: "c", runnable: true,
     template: `#include <stdio.h>
-#include <string.h>
+
+void greet(const char *name) {
+    printf("Hello, %s!\\n", name);
+}
 
 int main(void) {
-    char name[100] = "";
-    if (fgets(name, sizeof name, stdin)) name[strcspn(name, "\\r\\n")] = 0;
-    printf("Hello, %s!\\n", name[0] ? name : "World");
+    greet("World");
     return 0;
 }
 `,
@@ -83,9 +74,11 @@ int main(void) {
   php: {
     label: "PHP", ext: "php", runnable: true,
     template: `<?php
-$name = trim(stream_get_contents(STDIN));
+function greet($name) {
+    return "Hello, " . $name . "!\\n";
+}
 
-echo "Hello, " . ($name !== "" ? $name : "World") . "!\\n";
+echo greet("World");
 `,
   },
   html: {

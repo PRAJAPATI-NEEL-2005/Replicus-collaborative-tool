@@ -70,6 +70,7 @@ describe("file names and languages", () => {
   test("every language has a starter file that is recognised", () => {
     Object.keys(LANGUAGES).forEach((id) => {
       const [first] = starterFiles(id);
+      expect(first.content).not.toMatch(/stdin|cin\b|System\.in|input\(/i);
       expect([languageOf(first.name), isValidFileName(first.name), first.content.length > 0]).toEqual([id, true, true]);
     });
   });
