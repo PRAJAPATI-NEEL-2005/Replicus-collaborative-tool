@@ -4,6 +4,11 @@ const User = require("../models/User");
 const Room = require("../models/RoomLog");
 const Chat = require("../models/Chat"); 
 const CodeRunLog = require("../models/CodeRunLog"); 
+const fetchUser = require("../middleware/fetchUser");
+const requireAdmin = require("../middleware/requireAdmin");
+
+// Every analytics route is admin only
+router.use(fetchUser, requireAdmin);
 
 // ==============================
 // 1. BASIC OVERVIEW

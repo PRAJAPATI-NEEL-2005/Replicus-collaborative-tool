@@ -34,6 +34,7 @@ const Login = () => {
   const [form, setForm] = useState({ name: "", email: "", password: "" });
   const [resetEmail, setResetEmail] = useState("");
   const [otp, setOtp] = useState("");
+  const [resetOtp, setResetOtp] = useState(""); // verified code, sent again with the new password
   const [newPassword, setNewPassword] = useState("");
 
   const [loading, setLoading] = useState(false);
@@ -174,6 +175,7 @@ const Login = () => {
 
       if (res.ok && data.success) {
         toast.success("OTP Verified. Please enter a new password.");
+        setResetOtp(otp);
         switchView('NEW_PASSWORD');
       } else {
         toast.error(data.error || "Invalid or expired OTP");
@@ -191,7 +193,7 @@ const Login = () => {
       const res = await fetch(`${baseUrl}/api/auth/reset-password`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: resetEmail, newPassword })
+        body: JSON.stringify({ email: resetEmail, otp: resetOtp, newPassword })
       });
       const data = await res.json();
 
@@ -199,6 +201,7 @@ const Login = () => {
         toast.success("Password updated successfully! You can now log in.");
         setForm({ ...form, password: "" });
         setNewPassword("");
+        setResetOtp("");
         switchView('LOGIN'); 
       } else {
         toast.error(data.error || "Failed to reset password");

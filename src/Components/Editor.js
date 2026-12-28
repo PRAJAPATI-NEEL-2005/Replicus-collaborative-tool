@@ -3,7 +3,7 @@ import { Play, FileCode2, Code2, Loader2, Volume2, VolumeX } from "lucide-react"
 import { useState} from "react"; // Ensure useState is imported
 import { basicSetup } from "codemirror";
 import { EditorView, Decoration, WidgetType } from "@codemirror/view";
-import { EditorState, Compartment, StateField, StateEffect } from "@codemirror/state";
+import { EditorState, Compartment, StateField, StateEffect, Annotation } from "@codemirror/state";
 
 import { javascript } from "@codemirror/lang-javascript";
 import { python } from "@codemirror/lang-python";
@@ -17,6 +17,9 @@ import { json } from "@codemirror/lang-json";
 import { xml } from "@codemirror/lang-xml";
 
 import Actions from "../Actions";
+
+// Marks edits that come from the `code` prop rather than from this user's typing
+const externalChange = Annotation.define();
 
 // 🔥 Remote Cursor Setup
 const setRemoteCursorsEffect = StateEffect.define();
@@ -173,7 +176,8 @@ const playKeystrokeSound = () => {
         remoteCursorField,
         languageCompartment.current.of(getLanguageExtension(language)),
         EditorView.updateListener.of((update) => {
-          if (update.docChanged) setCode(update.state.doc.toString());
+          const isExternal = update.transactions.some((tr) => tr.annotation(externalChange));
+          if (update.docChanged && !isExternal) setCode(update.state.doc.toString());
           if (update.selectionSet) {
             const pos = update.state.selection.main.head;
             socketRef?.current?.emit(Actions.CURSOR_POSITION, { roomId, cursor: pos });
@@ -210,6 +214,7 @@ const playKeystrokeSound = () => {
     if (currentDoc !== code) {
       viewRef.current.dispatch({
         changes: { from: 0, to: currentDoc.length, insert: code },
+        annotations: externalChange.of(true),
       });
     }
   }, [code]);
