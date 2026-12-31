@@ -1,22 +1,28 @@
-import { useCallback, useContext, useEffect, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Button, Dropdown, Form, Modal, Spinner } from "react-bootstrap";
-import { BarChart3, ClipboardList, Code2, GraduationCap, Link2, LogOut, MoreVertical, Moon, Pencil, Plus, Search, Sun, Trash2, UserMinus, Lock, Users } from "lucide-react";
+import { Button, Dropdown, Form, Modal } from "react-bootstrap";
+import { ArrowRight, BarChart3, ClipboardList, Code2, GraduationCap, LayoutGrid, Link2, List, LogOut, MoreVertical, Moon, Pencil, Pin, Plus, Search, Sun, Trash2, UserMinus, Lock, Users } from "lucide-react";
 import toast from "react-hot-toast";
 import { AuthContext } from "../context/AuthContext";
 import { SettingsContext } from "../context/SettingsContext";
 import { api } from "../api";
+import { matches } from "../lib/keys";
 import { copy, roomIdFrom, roomLink, roomPath } from "../lib/links";
+import { arrangeRooms, SORTS } from "../lib/rooms";
+import { useStored } from "../lib/stored";
 import { timeAgo } from "../lib/time";
 import { LANGUAGES } from "../shared/languages";
-import { Avatar, BusyButton, Confirm, IconButton, useAction } from "./ui";
-import logo from "./logo.png";
+import CommandMenu from "./CommandMenu";
+import TopBar from "./TopBar";
+import { BusyButton, Confirm, IconButton, mark, useAction, useTitle } from "./ui";
 
 export const MODES = {
-  collab: { label: "Collaboration", icon: Code2, text: "Write code together. Everyone can edit unless you change it." },
-  interview: { label: "Interview", icon: ClipboardList, text: "A question, a timer, private notes and a report at the end." },
-  classroom: { label: "Classroom", icon: GraduationCap, text: "Set a task. Each student gets their own editor, and you can open any of them." },
+  collab: { label: "Collaboration", create: "New collaboration room", icon: Code2, text: "Write code together. Everyone can edit unless you change it." },
+  interview: { label: "Interview", create: "New interview", icon: ClipboardList, text: "A question, a timer, private notes and a report at the end." },
+  classroom: { label: "Classroom", create: "New class", icon: GraduationCap, text: "Set a task. Each student gets their own editor, and you can open any of them." },
 };
+
+const FILTERS = { all: "All kinds", collab: "Collaboration", interview: "Interviews", classroom: "Classes" };
 
 const Home = () => {
   const { user, logout } = useContext(AuthContext);
@@ -24,8 +30,14 @@ const Home = () => {
   const navigate = useNavigate();
   const [rooms, setRooms] = useState(null);
   const [problem, setProblem] = useState("");
+  const [dialog, setDialog] = useState(null); // { kind: "create" | "rename" | "delete" | "leave", room, mode }
+  const [menu, setMenu] = useState(false);
   const [search, setSearch] = useState("");
-  const [dialog, setDialog] = useState(null); // { kind: "create" | "rename" | "delete" | "leave", room }
+  const [filter, setFilter] = useState("all");
+  const [sort, setSort] = useStored("roomSort", "active");
+  const [view, setView] = useStored("roomView", "grid");
+  const [pinned, setPinned] = useStored(`pinned:${user.id}`, []);
+  useTitle("My rooms");
 
   const load = useCallback(async () => {
     try {
@@ -36,55 +48,82 @@ const Home = () => {
     }
   }, []);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    const onKey = (e) => {
+      if (!matches(e, "Mod+K")) return;
+      e.preventDefault();
+      if (!document.querySelector(".modal.show")) setMenu(true);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   const close = () => setDialog(null);
-  const shown = (rooms || []).filter((r) => r.name.toLowerCase().includes(search.trim().toLowerCase()));
+  const shown = useMemo(() => arrangeRooms(rooms || [], { search, filter, sort, pinned }), [rooms, search, filter, sort, pinned]);
+  const togglePin = (id) => setPinned((old) => (old.includes(id) ? old.filter((p) => p !== id) : [...old, id]));
+
+  const commands = useMemo(() => [
+    ...Object.entries(MODES).map(([id, mode]) => ({ id: `new-${id}`, group: "Create", label: mode.create, icon: mode.icon, run: () => setDialog({ kind: "create", mode: id }) })),
+    ...arrangeRooms(rooms || [], { sort: "active", pinned }).map((r) => ({ id: r.roomId, group: "Open a room", label: r.name, detail: r.isOwner ? "" : `by ${r.ownerName}`, icon: MODES[r.mode].icon, run: () => navigate(roomPath(r.roomId)) })),
+    { id: "theme", group: "Other", label: theme === "dark" ? "Use light theme" : "Use dark theme", icon: theme === "dark" ? Sun : Moon, run: () => change({ theme: theme === "dark" ? "light" : "dark" }) },
+    user.role === "admin" && { id: "analytics", group: "Other", label: "Analytics", icon: BarChart3, run: () => navigate("/analytics") },
+    { id: "logout", group: "Other", label: "Log out", icon: LogOut, run: logout },
+  ].filter(Boolean), [rooms, pinned, theme, change, user.role, navigate, logout]);
 
   return (
     <div className="page">
-      <header className="topbar home-bar">
-        <span className="brand"><img src={logo} alt="" /> REPLICUS</span>
-        <div className="ms-auto d-flex align-items-center gap-2">
-          <IconButton icon={theme === "dark" ? Sun : Moon} label={theme === "dark" ? "Use light theme" : "Use dark theme"} onClick={() => change({ theme: theme === "dark" ? "light" : "dark" })} />
-          <Dropdown align="end">
-            <Dropdown.Toggle as="button" className="plain-toggle" aria-label="Your account"><Avatar id={user.id} name={user.name} size={36} /></Dropdown.Toggle>
-            <Dropdown.Menu>
-              <div className="px-3 py-1"><strong>{user.name}</strong><div className="small muted">{user.email}</div></div>
-              <Dropdown.Divider />
-              {user.role === "admin" && <Dropdown.Item as={Link} to="/analytics"><BarChart3 size={16} className="me-2" />Analytics</Dropdown.Item>}
-              <Dropdown.Item onClick={logout}><LogOut size={16} className="me-2" />Log out</Dropdown.Item>
-            </Dropdown.Menu>
-          </Dropdown>
-        </div>
-      </header>
+      <a href="#main" className="skip-link">Skip to the content</a>
+      <TopBar onSearch={() => setMenu(true)} />
 
-      <main className="home">
-        <div className="d-flex flex-wrap align-items-end justify-content-between gap-3 mb-4">
-          <div>
-            <h1 className="h3 fw-bold mb-1">My rooms</h1>
-            <p className="muted mb-0">Your code, chat and history are saved in each room.</p>
+      <main className="home" id="main">
+        <h1 className="mb-1">Hello, {user.name.trim().split(/\s+/)[0]}</h1>
+        <p className="muted mb-0">Start a room, or open one with its link. Your code, chat and history are saved in each room.</p>
+
+        <div className="starters">
+          {Object.entries(MODES).map(([id, mode]) => (
+            <button key={id} className="starter" onClick={() => setDialog({ kind: "create", mode: id })}>
+              <span className={`mode-icon ${id}`}><mode.icon size={21} aria-hidden="true" /></span>
+              <span><strong>{mode.create}</strong><small>{mode.text}</small></span>
+              <ArrowRight size={17} aria-hidden="true" />
+            </button>
+          ))}
+        </div>
+        <JoinForm onJoin={(id) => navigate(roomPath(id))} />
+
+        {(rooms?.length > 0 || (!rooms && !problem)) && (
+          <div className="home-tools">
+            <h2>My rooms</h2>
+            {rooms?.length > 0 && (
+              <>
+                <div className="field-icon"><Search size={15} aria-hidden="true" /><Form.Control size="sm" type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search rooms" aria-label="Search rooms" /></div>
+                <Form.Select size="sm" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Kind of room">{Object.entries(FILTERS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</Form.Select>
+                <Form.Select size="sm" value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Order">{Object.entries(SORTS).map(([id, { label }]) => <option key={id} value={id}>{label}</option>)}</Form.Select>
+                <div className="view-switch">
+                  <IconButton icon={LayoutGrid} label="Show as cards" active={view === "grid"} onClick={() => setView("grid")} />
+                  <IconButton icon={List} label="Show as a list" active={view === "rows"} onClick={() => setView("rows")} />
+                </div>
+              </>
+            )}
           </div>
-          <Button onClick={() => setDialog({ kind: "create" })}><Plus size={18} className="me-1" />New room</Button>
-        </div>
-
-        <div className="home-tools">
-          <JoinForm onJoin={(id) => navigate(roomPath(id))} />
-          {rooms?.length > 5 && (
-            <label className="search"><Search size={16} aria-hidden="true" /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search rooms" aria-label="Search rooms" /></label>
-          )}
-        </div>
+        )}
 
         {problem && <div className="empty"><p>{problem}</p><Button variant="outline-primary" onClick={load}>Try again</Button></div>}
-        {!problem && !rooms && <div className="empty" role="status"><Spinner variant="primary" /><p className="mt-3 mb-0">Loading your rooms. This can take a minute if the server was asleep.</p></div>}
-        {rooms && !rooms.length && <div className="empty"><h2 className="h5">No rooms yet</h2><p>Create a room, then send its link to the people you want to work with.</p><Button onClick={() => setDialog({ kind: "create" })}>Create your first room</Button></div>}
-        {rooms?.length > 0 && !shown.length && <div className="empty">No room matches “{search}”.</div>}
+        {!problem && !rooms && (
+          <div role="status">
+            <div className="room-grid" aria-hidden="true">{[1, 2, 3].map((n) => <div key={n} className="skeleton" style={{ height: 148 }} />)}</div>
+            <p className="muted small mt-3">Loading your rooms. This can take a minute if the server was asleep.</p>
+          </div>
+        )}
+        {rooms && !rooms.length && <div className="empty"><img src={mark} alt="" /><h2 className="h5">No rooms yet</h2><p>Create a room, then send its link to the people you want to work with.</p><Button onClick={() => setDialog({ kind: "create" })}><Plus size={17} />Create your first room</Button></div>}
+        {rooms?.length > 0 && !shown.length && <div className="empty"><p>No room matches this search.</p><Button variant="outline-primary" size="sm" onClick={() => { setSearch(""); setFilter("all"); }}>Show all rooms</Button></div>}
 
-        <ul className="room-grid">
-          {shown.map((room) => <RoomCard key={room.roomId} room={room} onDialog={setDialog} />)}
+        <ul className={`room-grid ${view}`}>
+          {shown.map((room) => <RoomCard key={room.roomId} room={room} onDialog={setDialog} pinned={pinned.includes(room.roomId)} onPin={() => togglePin(room.roomId)} />)}
         </ul>
       </main>
 
-      {dialog?.kind === "create" && <CreateRoom onHide={close} onCreated={(room) => navigate(roomPath(room.roomId))} />}
+      {menu && <CommandMenu commands={commands} onHide={() => setMenu(false)} />}
+      {dialog?.kind === "create" && <CreateRoom mode={dialog.mode} onHide={close} onCreated={(room) => navigate(roomPath(room.roomId))} />}
       {dialog?.kind === "rename" && <RenameRoom room={dialog.room} onHide={close} onDone={load} />}
       <Confirm show={dialog?.kind === "delete"} title="Delete this room?" action="Delete room" onHide={close}
         onConfirm={async () => { await api.delete(`/api/rooms/${dialog.room.roomId}`); await load(); }}>
@@ -115,7 +154,9 @@ const JoinForm = ({ onJoin }) => {
   );
 };
 
-const RoomCard = ({ room, onDialog }) => {
+const STATES = { waiting: "Not started", running: "In progress", ended: "Finished" };
+
+const RoomCard = ({ room, onDialog, pinned, onPin }) => {
   const mode = MODES[room.mode];
   const share = async () => {
     if (await copy(roomLink(room.roomId))) toast.success("Link copied");
@@ -123,34 +164,40 @@ const RoomCard = ({ room, onDialog }) => {
   };
   return (
     <li className="room-card">
-      <Link to={roomPath(room.roomId)} className="stretched-link room-name">{room.name}</Link>
+      <span className={`mode-icon ${room.mode}`}><mode.icon size={20} aria-hidden="true" /></span>
+      <div className="room-title-box">
+        <Link to={roomPath(room.roomId)} className="stretched-link room-name">{room.name}</Link>
+        <span className="room-kind">{mode.label}</span>
+      </div>
       <div className="room-meta">
-        <span className={`tag ${room.mode}`}><mode.icon size={13} />{mode.label}</span>
-        {room.interviewState && <span className="tag">{{ waiting: "Not started", running: "In progress", ended: "Finished" }[room.interviewState]}</span>}
         <span className="tag">{LANGUAGES[room.language].label}</span>
-        {room.locked && <span className="tag" title="New people can't join"><Lock size={12} />Locked</span>}
+        {room.interviewState && <span className={`tag ${room.interviewState === "running" ? "good" : ""}`}>{STATES[room.interviewState]}</span>}
+        {room.locked && <span className="tag warn" title="New people can't join"><Lock size={12} aria-hidden="true" />Locked</span>}
       </div>
       <div className="room-foot">
-        <span title="Members"><Users size={14} /> {room.memberCount}</span>
-        <span>{room.isOwner ? "Yours" : `By ${room.ownerName}`}</span>
-        <span className="ms-auto">{timeAgo(room.lastActiveAt)}</span>
+        <span title={room.memberCount === 1 ? "1 member" : `${room.memberCount} members`}><Users size={14} aria-label="Members" /> {room.memberCount}</span>
+        <span className="text-truncate">{room.isOwner ? "Yours" : `By ${room.ownerName}`}</span>
+        <span className="ms-auto text-nowrap">{timeAgo(room.lastActiveAt)}</span>
       </div>
-      <Dropdown align="end" className="room-menu">
-        <Dropdown.Toggle as="button" className="icon-btn plain-toggle" aria-label={`Options for ${room.name}`}><MoreVertical size={16} /></Dropdown.Toggle>
-        <Dropdown.Menu>
-          <Dropdown.Item onClick={share}><Link2 size={15} className="me-2" />Copy link</Dropdown.Item>
-          {room.role === "host" && <Dropdown.Item onClick={() => onDialog({ kind: "rename", room })}><Pencil size={15} className="me-2" />Rename</Dropdown.Item>}
-          {room.isOwner
-            ? <Dropdown.Item className="text-danger" onClick={() => onDialog({ kind: "delete", room })}><Trash2 size={15} className="me-2" />Delete</Dropdown.Item>
-            : <Dropdown.Item className="text-danger" onClick={() => onDialog({ kind: "leave", room })}><UserMinus size={15} className="me-2" />Leave</Dropdown.Item>}
-        </Dropdown.Menu>
-      </Dropdown>
+      <div className="room-actions">
+        <IconButton icon={Pin} size={15} className="pin" label={pinned ? `Unpin ${room.name}` : `Pin ${room.name}`} active={pinned} onClick={onPin} />
+        <Dropdown align="end">
+          <Dropdown.Toggle as="button" className="icon-btn plain-toggle" aria-label={`Options for ${room.name}`}><MoreVertical size={16} /></Dropdown.Toggle>
+          <Dropdown.Menu>
+            <Dropdown.Item onClick={share}><Link2 size={15} className="me-2" />Copy link</Dropdown.Item>
+            {room.role === "host" && <Dropdown.Item onClick={() => onDialog({ kind: "rename", room })}><Pencil size={15} className="me-2" />Rename</Dropdown.Item>}
+            {room.isOwner
+              ? <Dropdown.Item className="text-danger" onClick={() => onDialog({ kind: "delete", room })}><Trash2 size={15} className="me-2" />Delete</Dropdown.Item>
+              : <Dropdown.Item className="text-danger" onClick={() => onDialog({ kind: "leave", room })}><UserMinus size={15} className="me-2" />Leave</Dropdown.Item>}
+          </Dropdown.Menu>
+        </Dropdown>
+      </div>
     </li>
   );
 };
 
-const CreateRoom = ({ onHide, onCreated }) => {
-  const [form, setForm] = useState({ name: "", mode: "collab", language: "javascript" });
+const CreateRoom = ({ mode: chosen = "collab", onHide, onCreated }) => {
+  const [form, setForm] = useState({ name: "", mode: chosen, language: "javascript" });
   const [run, busy] = useAction();
   const submit = async (e) => {
     e.preventDefault();
@@ -160,7 +207,7 @@ const CreateRoom = ({ onHide, onCreated }) => {
   return (
     <Modal show onHide={onHide} centered>
       <Form onSubmit={submit}>
-        <Modal.Header closeButton><Modal.Title as="h5">New room</Modal.Title></Modal.Header>
+        <Modal.Header closeButton><Modal.Title as="h2" className="h5">New room</Modal.Title></Modal.Header>
         <Modal.Body>
           <Form.Group className="mb-3" controlId="room-name">
             <Form.Label>Name</Form.Label>
@@ -171,7 +218,7 @@ const CreateRoom = ({ onHide, onCreated }) => {
             {Object.entries(MODES).map(([id, mode]) => (
               <label key={id} className={`choice ${form.mode === id ? "chosen" : ""}`}>
                 <input type="radio" name="mode" value={id} checked={form.mode === id} onChange={() => setForm({ ...form, mode: id })} />
-                <mode.icon size={20} aria-hidden="true" />
+                <span className={`mode-icon ${id}`}><mode.icon size={20} aria-hidden="true" /></span>
                 <span><strong>{mode.label}</strong><small>{mode.text}</small></span>
               </label>
             ))}
@@ -204,7 +251,7 @@ const RenameRoom = ({ room, onHide, onDone }) => {
   return (
     <Modal show onHide={onHide} centered>
       <Form onSubmit={submit}>
-        <Modal.Header closeButton><Modal.Title as="h5">Rename room</Modal.Title></Modal.Header>
+        <Modal.Header closeButton><Modal.Title as="h2" className="h5">Rename room</Modal.Title></Modal.Header>
         <Modal.Body><Form.Control autoFocus required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} aria-label="Room name" /></Modal.Body>
         <Modal.Footer>
           <Button variant="outline-secondary" onClick={onHide}>Cancel</Button>

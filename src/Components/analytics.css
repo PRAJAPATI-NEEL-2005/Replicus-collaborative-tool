@@ -1,0 +1,26 @@
+.analytics { padding-top: 2.5rem; padding-bottom: 5rem; }
+.analytics h1 { font-size: clamp(1.6rem, 3vw, 2.1rem); font-weight: 800; }
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.9rem; margin: 0 0 1.75rem; }
+.stat { padding: 1.1rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.stat dt { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 0.86rem; font-weight: 500; }
+.stat dd { margin: 0.35rem 0 0; font-size: 1.9rem; font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; }
+.number { font-variant-numeric: tabular-nums; font-weight: 600; }
+
+.charts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.9rem; }
+.chart { padding: 1.1rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.chart h2 { margin-bottom: 0.9rem; font-size: 1rem; }
+.chart ol { margin: 0; padding: 0; list-style: none; }
+.chart button { display: block; width: 100%; padding: 5px 6px; border: 0; border-radius: 8px; background: none; color: var(--text); text-align: left; }
+.chart button:hover { background: var(--soft); }
+.bar-name { display: block; overflow: hidden; color: var(--muted); font-family: var(--mono); font-size: 0.76rem; text-overflow: ellipsis; white-space: nowrap; }
+.bar-track { display: flex; align-items: center; gap: 8px; padding-right: 48px; }
+.bar-track i { flex-shrink: 0; min-width: 3px; height: 12px; border-radius: 0 4px 4px 0; background: var(--mark); }
+.bar-track b { font-size: 0.82rem; font-variant-numeric: tabular-nums; }
+
+.table-card { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); overflow: hidden; }
+.table-card .table { margin: 0; vertical-align: middle; }
+.table-card th, .table-card td { padding: 0.7rem 1rem; }
+.table-card tbody tr:last-child td { border-bottom: 0; }
+.activity { margin: 0; padding: 0; list-style: none; }
+.activity li { display: flex; align-items: center; gap: 0.75rem; padding: 0.6rem 0; border-bottom: 1px solid var(--line); }
+@media (max-width: 900px) { .stats { grid-template-columns: repeat(2, 1fr); } .charts { grid-template-columns: 1fr; } }

@@ -7,28 +7,29 @@ import { useClient, useRoom } from "./useRoom";
 import CodeEditor from "./CodeEditor";
 
 // Output, input and tests, under the code
-const Bottom = ({ tab, onTab, onAskAi }) => {
+const Bottom = ({ tab, onTab, open, onOpen, onAskAi }) => {
   const session = useRoom((s) => s.session);
   const canEdit = useRoom((s) => s.canEdit);
   const running = useRoom((s) => s.running);
   const result = useRoom((s) => s.result);
   const tests = useRoom((s) => s.tests);
   const room = useRoom((s) => s.room);
-  const [open, setOpen] = useState(true);
   const [editing, setEditing] = useState(false);
 
-  const select = (id) => { onTab(id); setOpen(true); };
+  const select = (id) => { onTab(id); onOpen(true); };
   const tabs = [["output", "Output"], ["input", "Input"], ["tests", tests ? `Tests ${tests.passed}/${tests.total}` : `Tests${room.tests.length ? ` (${room.tests.length})` : ""}`]];
 
   return (
     <section className={`bottom ${open ? "" : "shut"}`} aria-label="Output, input and tests">
-      <div className="bottom-tabs" role="tablist">
-        {tabs.map(([id, label]) => <button key={id} role="tab" aria-selected={open && tab === id} onClick={() => select(id)}>{label}</button>)}
+      <div className="bottom-tabs">
+        <div className="d-flex" role="tablist" aria-label="Under the code">
+          {tabs.map(([id, label]) => <button key={id} role="tab" aria-selected={open && tab === id} onClick={() => select(id)}>{label}</button>)}
+        </div>
         {running && <span className="muted small ms-2">{running} is running the code…</span>}
         <span className="ms-auto d-flex">
           {onAskAi && result && tab === "output" && <button className="link-btn small" onClick={onAskAi}><Bot size={14} /> Explain</button>}
           {room.canManageTests && tab === "tests" && <button className="link-btn small" onClick={() => setEditing(true)}><Pencil size={13} /> Edit tests</button>}
-          <IconButton icon={open ? ChevronDown : ChevronUp} label={open ? "Hide this panel" : "Show this panel"} onClick={() => setOpen(!open)} />
+          <IconButton icon={open ? ChevronDown : ChevronUp} label={open ? "Hide this panel" : "Show this panel"} keys="Mod+J" onClick={() => onOpen(!open)} />
         </span>
       </div>
       {open && (
@@ -38,7 +39,7 @@ const Bottom = ({ tab, onTab, onAskAi }) => {
               <pre className={result.failed ? "failed" : ""}>{result.output || "(The program printed nothing.)"}</pre>
               <p className="muted small mb-0">{result.fileName}, run by {result.name} at {clock(result.at)}{result.cpuTime ? ` · ${result.cpuTime} s` : ""}{result.memory ? ` · ${result.memory} KB` : ""}</p>
             </>
-          ) : <p className="muted mb-0">Run the open file to see what it prints here.</p>)}
+          ) : <p className="muted mb-0">Run the open file to see what it prints here. Everyone in the room sees it.</p>)}
 
           {/* The key makes a new editor when another document is opened */}
           {tab === "input" && <CodeEditor key={session.doc.clientID} small session={session} text={session.stdin} undoKey="stdin" canEdit={canEdit} label="Program input" placeholder="What the program reads from its input. Shared with everyone here." />}

@@ -4,8 +4,7 @@ import { basicSetup } from "codemirror";
 import { EditorView, GutterMarker, gutter, keymap, placeholder as placeholderText } from "@codemirror/view";
 import { Compartment, EditorState, RangeSet, StateEffect, StateField } from "@codemirror/state";
 import { indentWithTab } from "@codemirror/commands";
-import { indentRange } from "@codemirror/language";
-import { oneDark } from "@codemirror/theme-one-dark";
+import { indentRange, indentUnit } from "@codemirror/language";
 import { yCollab, yUndoManagerKeymap } from "y-codemirror.next";
 import { javascript } from "@codemirror/lang-javascript";
 import { python } from "@codemirror/lang-python";
@@ -21,6 +20,8 @@ import { SettingsContext } from "../../context/SettingsContext";
 import { fromBase64, toBase64 } from "../../lib/replay";
 import { changesBetween } from "../../lib/diff";
 import { formatCode, usesIndent } from "../../lib/format";
+import { themeFor } from "../../lib/editorThemes";
+import { indentSize } from "../../lib/indent";
 
 const SUPPORT = {
   javascript: () => javascript({ jsx: true }), typescript: () => javascript({ jsx: true, typescript: true }), python, java, cpp, c: cpp,
@@ -35,13 +36,12 @@ const layout = EditorView.theme({
   ".cm-content": { paddingTop: "16px" }, // room for the name above a cursor on the first line
   // Always show whose cursor it is, not only on hover
   ".cm-ySelectionInfo": { opacity: 1, padding: "1px 5px", borderRadius: "4px", fontSize: "10px", fontWeight: "600", fontFamily: "inherit" },
-  ".cm-comments": { width: "16px" },
-  ".cm-comment-mark": { cursor: "pointer", border: 0, background: "none", padding: 0, fontSize: "11px", lineHeight: "inherit" },
+  ".cm-comments": { width: "18px" },
+  ".cm-comment-mark": { display: "block", width: "12px", height: "12px", margin: "0.3em auto 0", padding: 0, border: 0, borderRadius: "50% 50% 50% 2px", background: "var(--action)", cursor: "pointer" },
 });
-const lightTheme = EditorView.theme({ ".cm-gutters": { backgroundColor: "#f8fafc", color: "#94a3b8", borderRight: "1px solid #e2e8f0" } });
 
-export const themeFor = (theme) => (theme === "dark" ? oneDark : lightTheme);
 const sizeFor = (size) => EditorView.theme({ "&": { fontSize: `${size}px` } });
+const indentFor = (size) => [indentUnit.of(" ".repeat(size)), EditorState.tabSize.of(size)];
 export { languageSupport, layout };
 
 // ---------- Comment marks beside the line numbers ----------
@@ -56,7 +56,7 @@ class CommentMark extends GutterMarker {
     const mark = document.createElement("button");
     mark.className = "cm-comment-mark";
     mark.title = this.ids.length > 1 ? `${this.ids.length} comments` : "1 comment";
-    mark.textContent = "💬";
+    mark.setAttribute("aria-label", mark.title);
     return mark;
   }
 }
@@ -112,16 +112,22 @@ const tap = () => {
 
 // ---------- Editor ----------
 
+const cursorOf = (state) => {
+  const { head, from, to } = state.selection.main;
+  const line = state.doc.lineAt(head);
+  return { line: line.number, column: head - line.from + 1, selected: to - from };
+};
+
 // Edits one shared text. Mount it again (with a new key) to edit another one.
 const CodeEditor = forwardRef(function CodeEditor({
-  session, text, undoKey, fileId, language, canEdit, comments, onCommentClick, following, onStopFollowing, label, small, placeholder,
+  session, text, undoKey, fileId, language, canEdit, comments, onCommentClick, following, onStopFollowing, onCursor, label, small, placeholder,
 }, ref) {
-  const { theme, fontSize, sound } = useContext(SettingsContext);
+  const { theme, editorTheme, fontSize, tabSize, wrap, sound } = useContext(SettingsContext);
   const box = useRef(null);
   const view = useRef(null);
-  const [parts] = useState(() => ({ language: new Compartment(), theme: new Compartment(), size: new Compartment(), edit: new Compartment() }));
+  const [parts] = useState(() => ({ language: new Compartment(), theme: new Compartment(), size: new Compartment(), edit: new Compartment(), wrap: new Compartment(), indent: new Compartment() }));
   const latest = useRef({});
-  latest.current = { onCommentClick, onStopFollowing, sound, following };
+  latest.current = { onCommentClick, onStopFollowing, onCursor, sound, following };
 
   // Undo comes from Yjs, which doesn't know about read only, so it has to be turned off as well
   const editable = (on) => [
@@ -150,7 +156,12 @@ const CodeEditor = forwardRef(function CodeEditor({
               },
             },
           })] : [],
-          small ? EditorView.lineWrapping : keymap.of([indentWithTab]),
+          parts.wrap.of([]), parts.indent.of([]),
+          small ? [] : keymap.of([indentWithTab]),
+          EditorView.updateListener.of((update) => {
+            if (!latest.current.onCursor || !(update.selectionSet || update.docChanged)) return;
+            latest.current.onCursor(cursorOf(update.state));
+          }),
           basicSetup,
           layout,
           placeholder ? placeholderText(placeholder) : [],
@@ -164,6 +175,7 @@ const CodeEditor = forwardRef(function CodeEditor({
       }),
     });
     view.current = created;
+    latest.current.onCursor?.(cursorOf(created.state));
     return () => {
       created.destroy();
       view.current = null;
@@ -175,11 +187,13 @@ const CodeEditor = forwardRef(function CodeEditor({
   useEffect(() => {
     view.current.dispatch({ effects: [
       parts.language.reconfigure(languageSupport(language)),
-      parts.theme.reconfigure(themeFor(theme)),
+      parts.theme.reconfigure(themeFor(theme, editorTheme)),
+      parts.wrap.reconfigure(small || wrap ? EditorView.lineWrapping : []),
+      parts.indent.reconfigure(indentFor(indentSize(tabSize, language))),
       parts.size.reconfigure(sizeFor(small ? fontSize - 1 : fontSize)),
       parts.edit.reconfigure(editable(canEdit)),
     ] });
-  }, [parts, language, theme, fontSize, canEdit, small]);
+  }, [parts, language, theme, editorTheme, fontSize, tabSize, wrap, canEdit, small]);
 
   useEffect(() => {
     if (fileId && comments) view.current.dispatch({ effects: setMarks.of(markSet(view.current.state, session, comments, fileId)) });

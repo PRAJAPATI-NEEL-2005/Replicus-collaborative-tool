@@ -4,12 +4,16 @@ import { Toaster } from "react-hot-toast";
 import { AuthContext } from "./context/AuthContext";
 import { safeNext } from "./lib/links";
 import Loading from "./Components/Loading";
-import Login from "./Components/Login";
-import Home from "./Components/Home";
+import { Tooltips } from "./Components/ui";
 
+const Landing = lazy(() => import("./Components/landing/Landing"));
+const Login = lazy(() => import("./Components/Login"));
+const Home = lazy(() => import("./Components/Home"));
 const Workspace = lazy(() => import("./Components/workspace/Workspace"));
 const Report = lazy(() => import("./Components/Report"));
-const AnalyticsDashboard = lazy(() => import("./Components/AnalyticsDashboard"));
+const Analytics = lazy(() => import("./Components/Analytics"));
+
+const startOf = (user) => (user.role === "admin" ? "/analytics" : "/home");
 
 // Sends people to log in, then back to the page they wanted
 const LoggedIn = ({ children }) => {
@@ -23,23 +27,25 @@ const LoginPage = () => {
   const { token, user } = useContext(AuthContext);
   const next = safeNext(new URLSearchParams(useLocation().search).get("next"));
   if (!token) return <Login />;
-  return <Navigate to={next || (user.role === "admin" ? "/analytics" : "/home")} replace />;
+  return <Navigate to={next || startOf(user)} replace />;
 };
 
 const App = () => {
-  const { user } = useContext(AuthContext);
+  const { token, user } = useContext(AuthContext);
   return (
     <>
-      <Toaster position="top-center" toastOptions={{ style: { background: "var(--panel)", color: "var(--text)", border: "1px solid var(--line)" } }} />
+      <Tooltips />
+      <Toaster position="top-center" toastOptions={{ style: { padding: "10px 14px", border: "1px solid var(--line)", borderRadius: 12, background: "var(--raised)", color: "var(--text)", boxShadow: "var(--shadow-3)", fontSize: "0.92rem" } }} />
       <BrowserRouter>
         <Suspense fallback={<Loading />}>
           <Routes>
+            <Route path="/" element={token ? <Navigate to={startOf(user)} replace /> : <Landing />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/home" element={<LoggedIn><Home /></LoggedIn>} />
             <Route path="/editor/:roomId" element={<LoggedIn><Workspace /></LoggedIn>} />
             <Route path="/report/:roomId" element={<LoggedIn><Report /></LoggedIn>} />
-            <Route path="/analytics" element={<LoggedIn>{user?.role === "admin" ? <AnalyticsDashboard /> : <Navigate to="/home" replace />}</LoggedIn>} />
-            <Route path="*" element={<Navigate to="/login" replace />} />
+            <Route path="/analytics" element={<LoggedIn>{user?.role === "admin" ? <Analytics /> : <Navigate to="/home" replace />}</LoggedIn>} />
+            <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Suspense>
       </BrowserRouter>

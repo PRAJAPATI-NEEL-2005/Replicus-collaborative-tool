@@ -9,7 +9,8 @@ import { api } from "../../api";
 import { changesBetween } from "../../lib/diff";
 import { Replay } from "../../lib/replay";
 import { useClient } from "./useRoom";
-import { languageSupport, layout, themeFor } from "./CodeEditor";
+import { languageSupport, layout } from "./CodeEditor";
+import { themeFor } from "../../lib/editorThemes";
 
 const ReplayDialog = ({ onHide }) => {
   const client = useClient();
@@ -77,17 +78,17 @@ const ReplayDialog = ({ onHide }) => {
 };
 
 const ReplayCode = ({ file }) => {
-  const { theme, fontSize } = useContext(SettingsContext);
+  const { theme, editorTheme, fontSize } = useContext(SettingsContext);
   const box = useRef(null);
   const view = useRef(null);
-  const first = useRef({ file, theme, fontSize });
+  const first = useRef({ file, theme, editorTheme, fontSize });
 
   useEffect(() => {
     const start = first.current;
     view.current = new EditorView({
       parent: box.current,
       state: EditorState.create({ doc: start.file.content, extensions: [
-        basicSetup, layout, themeFor(start.theme), languageSupport(start.file.language), EditorState.readOnly.of(true),
+        basicSetup, layout, themeFor(start.theme, start.editorTheme), languageSupport(start.file.language), EditorState.readOnly.of(true),
         EditorView.theme({ "&": { fontSize: `${start.fontSize}px` } }), EditorView.contentAttributes.of({ "aria-label": "Code at this point" }),
       ] }),
     });
