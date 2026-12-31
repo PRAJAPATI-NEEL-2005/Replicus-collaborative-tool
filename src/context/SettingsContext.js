@@ -5,7 +5,10 @@ export const SettingsContext = createContext();
 
 const defaults = () => ({
   theme: window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light",
+  editorTheme: "auto",
   fontSize: 14,
+  tabSize: "auto",
+  wrap: false,
   sound: false,
 });
 

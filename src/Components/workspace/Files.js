@@ -24,22 +24,37 @@ export const buildTree = (files) => {
   return root;
 };
 
-const Files = () => {
+const downloadZip = async (client) => {
+  const { session, room } = client.getState();
+  const { strToU8, zipSync } = await import("fflate");
+  const entries = session.contents().map((f) => [f.name, strToU8(f.content)]);
+  download(`${room.name.replace(/[^\w-]+/g, "-") || "room"}.zip`, zipSync(Object.fromEntries(entries)), "application/zip");
+};
+export const saveZip = (client) => downloadZip(client).catch(() => toast.error("Couldn't make the zip."));
+
+// dialog: { kind: "new" | "rename" | "delete" | "github", file }
+export const FileDialogs = ({ dialog, onHide }) => {
+  const client = useClient();
+  const files = useRoom((s) => s.files);
+  return (
+    <>
+      {(dialog?.kind === "new" || dialog?.kind === "rename") && <NameDialog file={dialog.file} files={files} onHide={onHide} />}
+      {dialog?.kind === "github" && <GitHubDialog onHide={onHide} />}
+      <Confirm show={dialog?.kind === "delete"} title="Delete this file?" action="Delete file" onHide={onHide} onConfirm={async () => client.deleteFile(dialog.file.id)}>
+        <strong>{dialog?.file?.name}</strong> will be deleted for everyone in the room. You can bring it back from History if a version was saved with it.
+      </Confirm>
+    </>
+  );
+};
+
+const Files = ({ onDialog }) => {
   const client = useClient();
   const { user } = useContext(AuthContext);
   const files = useRoom((s) => s.files);
   const fileId = useRoom((s) => s.fileId);
   const canEdit = useRoom((s) => s.canEdit);
   const people = useRoom((s) => s.people);
-  const roomName = useRoom((s) => s.room.name);
   const [closed, setClosed] = useState(() => new Set());
-  const [dialog, setDialog] = useState(null); // { kind: "new" | "rename" | "delete" | "github", file }
-
-  const downloadZip = async () => {
-    const { strToU8, zipSync } = await import("fflate");
-    const entries = client.getState().session.contents().map((f) => [f.name, strToU8(f.content)]);
-    download(`${roomName.replace(/[^\w-]+/g, "-") || "room"}.zip`, zipSync(Object.fromEntries(entries)), "application/zip");
-  };
 
   const toggle = (path) => setClosed((old) => {
     const next = new Set(old);
@@ -70,8 +85,8 @@ const Files = () => {
             <Dropdown align="end">
               <Dropdown.Toggle as="button" className="icon-btn plain-toggle" aria-label={`Options for ${file.name}`}><MoreHorizontal size={14} /></Dropdown.Toggle>
               <Dropdown.Menu>
-                <Dropdown.Item onClick={() => setDialog({ kind: "rename", file })}><Pencil size={14} className="me-2" />Rename or move</Dropdown.Item>
-                <Dropdown.Item className="text-danger" onClick={() => setDialog({ kind: "delete", file })}><Trash2 size={14} className="me-2" />Delete</Dropdown.Item>
+                <Dropdown.Item onClick={() => onDialog({ kind: "rename", file })}><Pencil size={14} className="me-2" />Rename or move</Dropdown.Item>
+                <Dropdown.Item className="text-danger" onClick={() => onDialog({ kind: "delete", file })}><Trash2 size={14} className="me-2" />Delete</Dropdown.Item>
               </Dropdown.Menu>
             </Dropdown>
           )}
@@ -84,17 +99,11 @@ const Files = () => {
     <section className="files">
       <div className="panel-head">
         <h2>Files</h2>
-        {canEdit && <IconButton icon={FilePlus2} label="New file" disabled={files.length >= MAX_FILES} onClick={() => setDialog({ kind: "new" })} />}
-        <IconButton icon={FileArchive} label="Download all as a zip" onClick={() => downloadZip().catch(() => toast.error("Couldn't make the zip."))} />
-        <IconButton icon={GitBranch} label="GitHub import and export" onClick={() => setDialog({ kind: "github" })} />
+        {canEdit && <IconButton icon={FilePlus2} label="New file" disabled={files.length >= MAX_FILES} onClick={() => onDialog({ kind: "new" })} />}
+        <IconButton icon={FileArchive} label="Download all as a zip" onClick={() => saveZip(client)} />
+        <IconButton icon={GitBranch} label="GitHub import and export" onClick={() => onDialog({ kind: "github" })} />
       </div>
       <ul className="tree">{renderFolder(buildTree(files), 0)}</ul>
-
-      {(dialog?.kind === "new" || dialog?.kind === "rename") && <NameDialog file={dialog.file} files={files} onHide={() => setDialog(null)} />}
-      {dialog?.kind === "github" && <GitHubDialog onHide={() => setDialog(null)} />}
-      <Confirm show={dialog?.kind === "delete"} title="Delete this file?" action="Delete file" onHide={() => setDialog(null)} onConfirm={async () => client.deleteFile(dialog.file.id)}>
-        <strong>{dialog?.file?.name}</strong> will be deleted for everyone in the room. You can bring it back from History if a version was saved with it.
-      </Confirm>
     </section>
   );
 };

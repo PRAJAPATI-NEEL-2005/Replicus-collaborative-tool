@@ -7,7 +7,7 @@ Write, run and review code together in real time. For pair programming, technica
 ## Features
 
 **Rooms**
-- Saved rooms with private links, listed in My rooms. Code, chat and history are kept.
+- Saved rooms with private links, listed in My rooms, where they can be searched, sorted and pinned. Code, chat and history are kept.
 - Host controls: who can edit or only view, lock the room, remove people.
 
 **Editor**
@@ -16,7 +16,9 @@ Write, run and review code together in real time. For pair programming, technica
 - Runs JavaScript, TypeScript, Python, Java, C, C++ and PHP, with shared input.
 - Test cases with expected output, including hidden ones.
 - Version history with comparison and restore, and a replay of how the code was written.
-- Live preview for web pages, formatting, starter code, dark theme, font size.
+- Live preview for web pages, formatting and starter code.
+- File tabs, panels to resize, focus mode, a command menu (Ctrl+K) and other shortcuts (press ? to see them).
+- Light and dark theme, five sets of code colours including high contrast, font size, indent and line wrapping.
 - Import from GitHub, export to a commit or gist, download as a zip.
 
 **Interviews**: a question that appears at the start, a timer, private notes with a rating, and a report to print or download.
